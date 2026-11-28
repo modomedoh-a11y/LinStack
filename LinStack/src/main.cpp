@@ -1,3 +1,13 @@
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <https://github.com>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #include <QApplication>
 #include <QStyleFactory>
 #include <QPalette>
@@ -21,7 +31,7 @@ int main(int argc, char *argv[])
 {
     // Install centralized thread-safe logger and Qt message handler
     Logger::installQtMessageHandler();
-    LOG_INFO("Core", "=== LinStack 1.0 (Cyber Emerald Edition) initializing ===");
+    LOG_INFO("Core", "=== LinStack 1.0 (Cyber Emerald Edition) | Copyright (C) 2026 Muhammad (modomedoh-a11y) ===");
 
     // Configure hardware integration for both X11 (xcb_egl) and Wayland
     qputenv("QSG_RHI_BACKEND", "opengl");

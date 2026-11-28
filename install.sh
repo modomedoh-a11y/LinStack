@@ -30,21 +30,28 @@ mkdir -p "$OPT_DIR/bin" "$OPT_DIR/resources" /var/lib/linstack/images \
     /usr/share/applications /usr/local/share/applications /usr/share/icons/hicolor/512x512/apps
 
 # 1. Install binary
-cp -f "$SRC_DIR/build/LinStack" "$OPT_DIR/bin/LinStack"
-chmod 755 "$OPT_DIR/bin/LinStack"
+install -m 755 "$SRC_DIR/build/LinStack" "$OPT_DIR/bin/LinStack"
 
 # 2. Install LinStack_core
 rm -rf "$OPT_DIR/LinStack_core"
 cp -a "$SRC_DIR/LinStack_core" "$OPT_DIR/LinStack_core"
 chmod +x "$OPT_DIR/LinStack_core/linstack.py"
 
-# 3. Install LinStack_Scripts
+# 3. Install LinStack_Scripts (preserving existing user venv across upgrades)
+if [ -d "$OPT_DIR/LinStack_Scripts/venv" ]; then
+    rm -rf /tmp/linstack_venv_backup
+    mv "$OPT_DIR/LinStack_Scripts/venv" /tmp/linstack_venv_backup
+fi
 if [ -d "$SCRIPT_DIR/LinStack_Scripts" ]; then
     rm -rf "$OPT_DIR/LinStack_Scripts"
     cp -a "$SCRIPT_DIR/LinStack_Scripts" "$OPT_DIR/LinStack_Scripts"
 elif [ -d "$SCRIPT_DIR/waydroid_script" ]; then
     rm -rf "$OPT_DIR/LinStack_Scripts"
     cp -a "$SCRIPT_DIR/waydroid_script" "$OPT_DIR/LinStack_Scripts"
+fi
+if [ -d /tmp/linstack_venv_backup ]; then
+    rm -rf "$OPT_DIR/LinStack_Scripts/venv"
+    mv /tmp/linstack_venv_backup "$OPT_DIR/LinStack_Scripts/venv"
 fi
 
 # 4. Resolve symlinks (cp -L) when copying local system.img and vendor.img into /opt/linstack/resources/
@@ -128,6 +135,7 @@ sed "s|/usr/bin/linstack|$CORE_DIR/linstack.py|g" "$CORE_DIR/dbus/id.linstack.Co
 
 systemctl daemon-reload
 systemctl reload dbus.service 2>/dev/null || true
+rm -f /etc/udev/rules.d/99-linstack-raw-mouse.rules
 cat > /etc/udev/rules.d/99-linstack.rules << 'UDEV_EOF'
 KERNEL=="binder*", MODE="0666"
 SUBSYSTEM=="binder", MODE="0666"
@@ -140,6 +148,9 @@ if [ -f "/var/lib/linstack/linstack.cfg" ]; then
     if ! systemctl is-active --quiet linstack-container.service; then
         echo "Starting linstack-container.service..."
         systemctl start linstack-container.service 2>/dev/null || true
+    elif ! lxc-info -P /var/lib/linstack/lxc -n linstack -sH 2>/dev/null | grep -q "RUNNING"; then
+        echo "Reloading idle linstack-container.service with updated files..."
+        systemctl restart linstack-container.service 2>/dev/null || true
     fi
 else
     echo "Notice: Container is not yet initialized (/var/lib/linstack/linstack.cfg not found)."

@@ -1,3 +1,13 @@
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <https://github.com>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #include "LinstackService.h"
 #include "PathResolver.h"
 #include "Logger.h"
@@ -95,6 +105,7 @@ LinstackService::~LinstackService()
     if (m_statusPollTimer) m_statusPollTimer->stop();
     if (m_sessionPollTimer) m_sessionPollTimer->stop();
     if (m_uiRetryTimer) m_uiRetryTimer->stop();
+    if (m_bootWatchdogTimer) m_bootWatchdogTimer->stop();
 
     // Cleanly terminate the UI process (show-full-ui)
     if (m_uiProcess && m_uiProcess->state() != QProcess::NotRunning) {
@@ -286,7 +297,10 @@ void LinstackService::setHasFirstFrame(bool hasFrame)
         if (m_uiRetryTimer) {
             m_uiRetryTimer->stop();
         }
-        LOG_INFO("Session", "First Android surface frame committed! Stopping show-full-ui retries.");
+        if (m_bootWatchdogTimer) {
+            m_bootWatchdogTimer->stop();
+        }
+        LOG_INFO("Session", "First Android surface frame committed! Stopping show-full-ui retries & 30s boot watchdog.");
     }
 }
 
@@ -355,22 +369,23 @@ void LinstackService::startSession()
         return;
     }
 
-    // If session is already running: display it immediately first, and only rebind if no frame arrives after 8s
+    // Start 30-second boot watchdog timer (stops automatically once Android UI frame appears)
+    if (!m_bootWatchdogTimer) {
+        m_bootWatchdogTimer = new QTimer(this);
+        m_bootWatchdogTimer->setSingleShot(true);
+        connect(m_bootWatchdogTimer, &QTimer::timeout, this, &LinstackService::handleBootWatchdogTimeout);
+    }
+    if (!m_hasFirstFrame) {
+        m_bootWatchdogTimer->start(30000);
+    }
+
+    // If session is already running: display it immediately first; 30s watchdog will restart if it stays hung
     m_wasAlreadyRunning = isSessionRunning();
     if (m_wasAlreadyRunning) {
-        LOG_INFO("Session", "Active LinStack container session detected (RUNNING). Immediately triggering show-full-ui on wayland-linstack-0...");
+        LOG_INFO("Session", "Active LinStack container session detected (RUNNING). Attempting to display existing session immediately...");
         emit logMessage("Session", "Active session running. Triggering show-full-ui immediately...");
         setSessionState(SessionState::Active);
         launchFullUi();
-
-        QTimer::singleShot(8000, this, [this]() {
-            if (!m_hasFirstFrame && !m_isStopping && m_wasAlreadyRunning) {
-                LOG_WARN("Session", "Pre-existing RUNNING session produced no frames after 8s (orphaned socket). Rebinding session...");
-                m_wasAlreadyRunning = false;
-                stopSession();
-                QTimer::singleShot(1500, this, &LinstackService::startSession);
-            }
-        });
         return;
     }
 
@@ -502,6 +517,7 @@ void LinstackService::retryFullUi()
     if (m_hasFirstFrame) {
         m_uiRetryCount = 0;
         if (m_uiRetryTimer) m_uiRetryTimer->stop();
+    if (m_bootWatchdogTimer) m_bootWatchdogTimer->stop();
         return;
     }
 
@@ -514,6 +530,18 @@ void LinstackService::retryFullUi()
         LOG_INFO("UI", QString("Waiting for Android first surface frame (attempt %1)...").arg(m_uiRetryCount));
         launchFullUi();
     }
+}
+
+void LinstackService::handleBootWatchdogTimeout()
+{
+    if (m_hasFirstFrame || m_isStopping) {
+        return;
+    }
+    LOG_WARN("Session", "30-second boot watchdog expired without Android UI frame (hung/already tracking session). Restarting session...");
+    emit logMessage("Session", "Session hung for 30s without display. Restarting Android session...");
+    m_wasAlreadyRunning = false;
+    stopSession();
+    QTimer::singleShot(1500, this, &LinstackService::startSession);
 }
 
 void LinstackService::stopSession()
@@ -534,6 +562,9 @@ void LinstackService::stopSession()
     }
     if (m_uiRetryTimer) {
         m_uiRetryTimer->stop();
+    }
+    if (m_bootWatchdogTimer) {
+        m_bootWatchdogTimer->stop();
     }
     m_hasFirstFrame = false;
 

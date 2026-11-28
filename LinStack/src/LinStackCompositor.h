@@ -1,3 +1,13 @@
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <https://github.com>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #ifndef LINSTACKCOMPOSITOR_H
 #define LINSTACKCOMPOSITOR_H
 

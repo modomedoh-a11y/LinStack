@@ -1,3 +1,13 @@
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <https://github.com>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #include "MainWindow.h"
 #include "TitleBar.h"
 #include "SideToolBar.h"
@@ -783,6 +793,10 @@ void MainWindow::handleHelp()
         "<li><b>Audio:</b> PipeWire low-latency native backend</li>"
         "<li><b>Display:</b> Hardware-accelerated OpenGL ES 3.2 / Vulkan</li>"
         "</ul>"
+        "<hr style='border-color:#1F2937;'>"
+        "<p style='color:#34D399;'><b>Developer &amp; Maintainer:</b> Muhammad (<a href='https://github.com' style='color:#00FF66;'>@modomedoh-a11y</a>)</p>"
+        "<p style='color:#9CA3AF; font-size:11px;'>Repository: <a href='https://github.com' style='color:#10B981;'>://github.com</a><br>"
+        "Copyright &copy; 2026 modomedoh-a11y. Licensed under GNU GPL v3.0.</p>"
     );
     msg.setStyleSheet(Theme::cyberEmeraldStyleSheet());
     msg.exec();

@@ -9,7 +9,7 @@
 
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-only</project_license>
-  <developer_name>LinStack</developer_name>
+  <developer_name>Muhammad (modomedoh-a11y)</developer_name>
 
   <url type="homepage">https://github.com/modomedoh-a11y/LinStack</url>
   <url type="bugtracker">https://github.com/modomedoh-a11y/LinStack/issues</url>
@@ -44,6 +44,7 @@
 
   <!-- Update to latest release information -->
   <releases>
+    <release version="1.0.0" date="2026-11-28"/>
     <release version="1.4.1" date="2023-04-24"/>
     <release version="1.4.0" date="2023-02-08"/>
     <release version="1.3.4" date="2022-12-14"/>

@@ -1,3 +1,13 @@
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <https://github.com>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #ifndef LINSTACKSERVICE_H
 #define LINSTACKSERVICE_H
 
@@ -166,6 +176,7 @@ private slots:
     void handleSessionStderr();
     void checkSessionStartupStatus();
     void retryFullUi();
+    void handleBootWatchdogTimeout();
 
     void handleAdbSocketConnected();
     void handleAdbSocketError();
@@ -186,6 +197,7 @@ private:
     QProcess *m_uiProcess = nullptr;
     QTimer *m_sessionPollTimer = nullptr;
     QTimer *m_uiRetryTimer = nullptr;
+    QTimer *m_bootWatchdogTimer = nullptr;
     int m_sessionPollCount = 0;
     int m_uiRetryCount = 0;
     bool m_hasFirstFrame = false;
