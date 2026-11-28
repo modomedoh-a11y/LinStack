@@ -8853,7 +8853,7 @@ if __name__ == "__main__":
 
 --- FILE: ./LinStack/LinStack_core/tools/__pycache__/__init__.cpython-315.pyc ---
 R
-    3j                           ] PH s ] PHs] PHs] PHs] PHs] PHs] PHs]QHGs ]QHG	s	 ]QHG
+    >7k                           ] PH s ] PHs] PHs] PHs] PHs] PHs] PHs]QHGs ]QHG	s	 ]QHG
 s
  ]QH(Gs Q sQ s
 \Q6X  c   \ O                   \
@@ -8876,7 +8876,7 @@ O?                  UO"                  2      2       P! UO"            
 ::<1188@B 
 B r   z/tmp/tools.log)set_as_defaultfirst-launchinit	containerr   	bugreportz0Linstack is not initialized, run "linstack init"upgradesessionstartstopz)Run linstack {} -h for usage information.restartfreezeunfreezeappinstallremovelaunchintentlistpropgetsetshelllogcatzshow-full-uistatusadbconnect
 disconnecttruncatez-s0tailz-nz-Ftui)outputz&Run linstack -h for usage information.z	
-Aborted.zERROR: z'See also: <https://github.com/linstack>zRun 'linstack log' for details.z1Use '--details-to-stdout' to get more details:
+Aborted.zERROR: zFSee also: <https://github.com/modomedoh-a11y/LinStack/issues/linstack>zRun 'linstack log' for details.z1Use '--details-to-stdout' to get more details:
   z --details-to-stdout  :   NN)r   r   r   r   r   )Hr   	argumentsr   r   r   pathexistsr   mkdirr   
 tools_loggingr   dbusmainloopglib
 DBusGMainLoopthreads_initr   r   initializeris_initializedprintclientremote_init_clientr    	subactionsession_managerr"   r#   r   infor   container_managerr$   r%   r&   app_managerr(   r)   r*   r+   r,   r-   r.   r/   lxcr0   r1   
@@ -8916,7 +8916,7 @@ D#txx'HI
 'd#LLAB % 
 
   
-l ((7YQ'(>?
+l ((7YQ'(]^
 
 i**,-D*** 5277>>$((334;;+;U!hhqk]*?RT@V?WYH
 h%s
@@ -12973,11 +12973,11 @@ dkk3		6		& 
  r   
 --- FILE: ./LinStack/LinStack_core/tools/config/__pycache__/__init__.cpython-315.pyc ---
 R
-    k                          ] PH s ] PHs] QHGsGs ] QHGs Qs\ O                  O                  \ O                  O                  \2      Q*           2      s, QQNs
+    =0k                          ] PH s ] PHs] QHGsGs ] QHGs Qs\ O                  O                  \ O                  O                  \2      Q*           2      s, QQNs
 ] Q
 H8Gs ] PH s QsQsQ sQQQ\ O&                  O)                  QQ2      QQQQQ	QQ\ 2       Q
 QQQQQQQQQ-s\Q*          Q*           \Q$   \Q*          Q *           \Q!$   \Q*          Q"*           \Q#$   \Q*          Q$*           \Q%$   \Q*          Q&*           \Q'$   \Q*          Q(*           \Q)$   \Q*          Q**           \Q+$   \Q*          Q,*           \Q-$   \Q*          Q.*           \Q/$   Q0\O,                   \ O.                   2       2      O0                  Q1\ \ O.                   2       2      Q2\ \ O4                   2       2      Q3\ O                  O7                  Q42      Q5\ \ O8                   2       2      Q6\ \ O&                  O)                  Q7\ O                  O7                  Q42      Q8*           2      2      Q9\ \ O&                  O)                  Q:2      2      Q;\ O&                  O)                  Q<2      9%       f    Q=Q>\ \ O&                  O)                  Q?2      2      Q@QAQBQQCQD-s\Q6*          QE*           \QF$   \QF*          Q(*           \QG$   \Q>*          QH6X  c   \Q9*          Q.*           \Q>$   QIQJQK\QL\QMQNQOQP-s, QRNsP! )S    )load
-load_channels)savez1.6.3z	/../../..archimages_pathvendor_typesystem_datetimevendor_datetimesuspend_actionmount_overlaysauto_adb)Pathzhttps://sourceforge.net/projects/waydroid/files/images/system/lineage/waydroid_x86_64/lineage-18.1-20250628-VANILLA-waydroid_x86_64-system.zip/downloadzhttps://sourceforge.net/projects/waydroid/files/images/vendor/waydroid_x86_64/lineage-18.1-20250628-MAINLINE-waydroid_x86_64-vendor.zip/downloadc            
+load_channels)savez"1.0.0 (LinStack by modomedoh-a11y)z	/../../..archimages_pathvendor_typesystem_datetimevendor_datetimesuspend_actionmount_overlaysauto_adb)Pathzhttps://sourceforge.net/projects/waydroid/files/images/system/lineage/waydroid_x86_64/lineage-18.1-20250628-VANILLA-waydroid_x86_64-system.zip/downloadzhttps://sourceforge.net/projects/waydroid/files/images/vendor/waydroid_x86_64/lineage-18.1-20250628-MAINLINE-waydroid_x86_64-vendor.zip/downloadc            
            Q ,o [         O                  O                  Q2      oU%       c`   [         O                  O	                  U2      %       c;   [        [
         U2      O                  2       2      oV 7  c   U O                  ] U2        [
         [        2      O                  2       O                  O                  O                  oPoU,[        UO                  2      *           F   D  oUQ*          O                  2       %       f;   UQ*          O                  2       %       f   UQ*          O                  2       %       c   So  LSUQ*          Q*          O                  2       %       f   J  UQ*          Q*          O                  2       %       f   J  So  L	  , oU%       c8   UO                  UQ*          Q*          2       UO                  UQ*          2       UO                  UO                  Q*          UO                  Q*          Q*          UQ*          [        O                    2       Q*          Q*          [        O                    2       Q*          [        O                    2       O                  Q*          Q*          [        O                    2       O                  Q*          ,2       [        O"                   2       oUO                  UQ*          Q*          Q*          UQ*          Q*          ,2       SF   D  oUO                  2       %       c   [        UO                  2       2      L
@@ -13016,7 +13016,7 @@ expandusergetpidsession_defaultschannels_defaultschannels_config_keys     r3
  
 
  2 "
- GGRWW--h7+EF	  	 o  h <D G
+ /GGRWW--h7+EF	  	 o  h <D G
 BJJNN.0CD:ss!?!Ahf #6*Y6 f%	1 v&3 !&)M9 #F+o= F#g- 6"V+!&),?? +34O+PS[+[	' ( biik*22
 s299;BIIK ##C(	3ryy{S9K9KC9PSb9bcds2::>>*;<=rzz~~&78PP<P#bjjnn-ABCY3
   +;?*Kk*Y & '$45J$Kg$U  !()V3-=>O-PS[-[)* ;((	9 ' r{   
@@ -19357,6 +19357,37 @@ MainWindow::MainWindow(QWidget *parent)
             int minH = qRound(minW / scrAr);
             setMinimumSize(minW + realChromeW, minH + realChromeH);
 
+            QSettings s("LinStack", "LinStack");
+            bool rememberGeom = s.value("preferences/remember_geometry", true).toBool();
+            bool wasFullScreen = s.value("window/fullscreen", false).toBool();
+            QRect savedRect = s.value("window/geometry").toRect();
+
+            if (rememberGeom && wasFullScreen) {
+                if (savedRect.isValid()) {
+                    resize(savedRect.size());
+                }
+                if (m_titleBar) m_titleBar->hide();
+                if (m_sideToolBar) m_sideToolBar->hide();
+                showFullScreen();
+                LOG_INFO("UI", "Restored saved fullscreen window state.");
+                return;
+            }
+
+            if (rememberGeom && savedRect.isValid() &&
+                savedRect.width() >= (minW + realChromeW) &&
+                savedRect.height() >= (minH + realChromeH)) {
+                QRect clampedRect = savedRect;
+                if (clampedRect.width() > availRect.width()) clampedRect.setWidth(availRect.width());
+                if (clampedRect.height() > availRect.height()) clampedRect.setHeight(availRect.height());
+                if (!availRect.intersects(clampedRect)) {
+                    clampedRect.moveCenter(availRect.center());
+                }
+                setGeometry(clampedRect);
+                LOG_INFO("UI", QString("Restored saved window geometry: %1x%2 at (%3,%4)")
+                    .arg(clampedRect.width()).arg(clampedRect.height()).arg(clampedRect.x()).arg(clampedRect.y()));
+                return;
+            }
+
             int netW = (scrSize.width() * 2) / 3;
             int netH = qRound(netW / scrAr);
 
@@ -19770,6 +19801,10 @@ void MainWindow::handleFullscreenToggle()
         m_titleBar->show();
         m_sideToolBar->show();
     } else {
+        QSettings s("LinStack", "LinStack");
+        if (s.value("preferences/remember_geometry", true).toBool() && !isMaximized()) {
+            s.setValue("window/geometry", geometry());
+        }
         m_titleBar->hide();
         m_sideToolBar->hide();
         showFullScreen();
@@ -20372,6 +20407,31 @@ void MainWindow::paintEvent(QPaintEvent *event)
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+    QSettings s("LinStack", "LinStack");
+
+    if (s.value("preferences/confirm_exit", true).toBool()) {
+        QMessageBox confirmBox(this);
+        confirmBox.setWindowTitle("Exit LinStack");
+        confirmBox.setText("Are you sure you want to close LinStack?");
+        confirmBox.setInformativeText("The running Android session will be stopped.");
+        confirmBox.setStandardButtons(QMessageBox::Yes | QMessageBox::No);
+        confirmBox.setDefaultButton(QMessageBox::No);
+        confirmBox.setStyleSheet(Theme::cyberEmeraldStyleSheet());
+
+        if (confirmBox.exec() != QMessageBox::Yes) {
+            event->ignore();
+            return;
+        }
+    }
+
+    if (s.value("preferences/remember_geometry", true).toBool()) {
+        s.setValue("window/fullscreen", isFullScreen());
+        if (!isFullScreen() && !isMaximized()) {
+            s.setValue("window/geometry", geometry());
+        }
+    }
+    s.sync();
+
     // Hide UI immediately for responsive user feedback
     hide();
     QApplication::processEvents();
@@ -23024,8 +23084,6 @@ void SettingsDialog::setupUi()
         s.setValue("preferences/confirm_exit", confirmExitEnabled());
         s.setValue("preferences/show_toasts", m_checkShowToasts->isChecked());
         s.setValue("preferences/remember_geometry", m_checkRememberGeometry->isChecked());
-        s.setValue("preferences/autostart_session", m_checkAutostartSession->isChecked());
-        s.setValue("preferences/pause_minimized", m_checkPauseMinimized->isChecked());
 
         // 6. Phone Profile
         s.setValue("phone/profile", deviceProfile());
@@ -23290,14 +23348,6 @@ QWidget *SettingsDialog::createPreferencesTab()
     m_checkRememberGeometry = new QCheckBox("Remember window size and position on exit", prefGroup);
     m_checkRememberGeometry->setChecked(s.value("preferences/remember_geometry", true).toBool());
     prefLayout->addWidget(m_checkRememberGeometry);
-
-    m_checkAutostartSession = new QCheckBox("Auto-start Android session when launching LinStack", prefGroup);
-    m_checkAutostartSession->setChecked(s.value("preferences/autostart_session", true).toBool());
-    prefLayout->addWidget(m_checkAutostartSession);
-
-    m_checkPauseMinimized = new QCheckBox("Pause rendering when minimized (Battery Saver)", prefGroup);
-    m_checkPauseMinimized->setChecked(s.value("preferences/pause_minimized", false).toBool());
-    prefLayout->addWidget(m_checkPauseMinimized);
 
     layout->addWidget(prefGroup);
     layout->addStretch(1);
@@ -30723,8 +30773,6 @@ private:
     QCheckBox *m_checkConfirmExit      = nullptr;
     QCheckBox *m_checkShowToasts       = nullptr;
     QCheckBox *m_checkRememberGeometry = nullptr;
-    QCheckBox *m_checkAutostartSession = nullptr;
-    QCheckBox *m_checkPauseMinimized   = nullptr;
 
     // 6. Phone Profile
     QComboBox *m_comboPhoneProfile = nullptr;

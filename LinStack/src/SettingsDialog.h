@@ -94,8 +94,6 @@ private:
     QCheckBox *m_checkConfirmExit      = nullptr;
     QCheckBox *m_checkShowToasts       = nullptr;
     QCheckBox *m_checkRememberGeometry = nullptr;
-    QCheckBox *m_checkAutostartSession = nullptr;
-    QCheckBox *m_checkPauseMinimized   = nullptr;
 
     // 6. Phone Profile
     QComboBox *m_comboPhoneProfile = nullptr;

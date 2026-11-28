@@ -109,6 +109,37 @@ MainWindow::MainWindow(QWidget *parent)
             int minH = qRound(minW / scrAr);
             setMinimumSize(minW + realChromeW, minH + realChromeH);
 
+            QSettings s("LinStack", "LinStack");
+            bool rememberGeom = s.value("preferences/remember_geometry", true).toBool();
+            bool wasFullScreen = s.value("window/fullscreen", false).toBool();
+            QRect savedRect = s.value("window/geometry").toRect();
+
+            if (rememberGeom && wasFullScreen) {
+                if (savedRect.isValid()) {
+                    resize(savedRect.size());
+                }
+                if (m_titleBar) m_titleBar->hide();
+                if (m_sideToolBar) m_sideToolBar->hide();
+                showFullScreen();
+                LOG_INFO("UI", "Restored saved fullscreen window state.");
+                return;
+            }
+
+            if (rememberGeom && savedRect.isValid() &&
+                savedRect.width() >= (minW + realChromeW) &&
+                savedRect.height() >= (minH + realChromeH)) {
+                QRect clampedRect = savedRect;
+                if (clampedRect.width() > availRect.width()) clampedRect.setWidth(availRect.width());
+                if (clampedRect.height() > availRect.height()) clampedRect.setHeight(availRect.height());
+                if (!availRect.intersects(clampedRect)) {
+                    clampedRect.moveCenter(availRect.center());
+                }
+                setGeometry(clampedRect);
+                LOG_INFO("UI", QString("Restored saved window geometry: %1x%2 at (%3,%4)")
+                    .arg(clampedRect.width()).arg(clampedRect.height()).arg(clampedRect.x()).arg(clampedRect.y()));
+                return;
+            }
+
             int netW = (scrSize.width() * 2) / 3;
             int netH = qRound(netW / scrAr);
 
@@ -522,6 +553,10 @@ void MainWindow::handleFullscreenToggle()
         m_titleBar->show();
         m_sideToolBar->show();
     } else {
+        QSettings s("LinStack", "LinStack");
+        if (s.value("preferences/remember_geometry", true).toBool() && !isMaximized()) {
+            s.setValue("window/geometry", geometry());
+        }
         m_titleBar->hide();
         m_sideToolBar->hide();
         showFullScreen();
@@ -1124,6 +1159,31 @@ void MainWindow::paintEvent(QPaintEvent *event)
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+    QSettings s("LinStack", "LinStack");
+
+    if (s.value("preferences/confirm_exit", true).toBool()) {
+        QMessageBox confirmBox(this);
+        confirmBox.setWindowTitle("Exit LinStack");
+        confirmBox.setText("Are you sure you want to close LinStack?");
+        confirmBox.setInformativeText("The running Android session will be stopped.");
+        confirmBox.setStandardButtons(QMessageBox::Yes | QMessageBox::No);
+        confirmBox.setDefaultButton(QMessageBox::No);
+        confirmBox.setStyleSheet(Theme::cyberEmeraldStyleSheet());
+
+        if (confirmBox.exec() != QMessageBox::Yes) {
+            event->ignore();
+            return;
+        }
+    }
+
+    if (s.value("preferences/remember_geometry", true).toBool()) {
+        s.setValue("window/fullscreen", isFullScreen());
+        if (!isFullScreen() && !isMaximized()) {
+            s.setValue("window/geometry", geometry());
+        }
+    }
+    s.sync();
+
     // Hide UI immediately for responsive user feedback
     hide();
     QApplication::processEvents();

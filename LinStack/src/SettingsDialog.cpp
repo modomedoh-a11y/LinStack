@@ -276,8 +276,6 @@ void SettingsDialog::setupUi()
         s.setValue("preferences/confirm_exit", confirmExitEnabled());
         s.setValue("preferences/show_toasts", m_checkShowToasts->isChecked());
         s.setValue("preferences/remember_geometry", m_checkRememberGeometry->isChecked());
-        s.setValue("preferences/autostart_session", m_checkAutostartSession->isChecked());
-        s.setValue("preferences/pause_minimized", m_checkPauseMinimized->isChecked());
 
         // 6. Phone Profile
         s.setValue("phone/profile", deviceProfile());
@@ -542,14 +540,6 @@ QWidget *SettingsDialog::createPreferencesTab()
     m_checkRememberGeometry = new QCheckBox("Remember window size and position on exit", prefGroup);
     m_checkRememberGeometry->setChecked(s.value("preferences/remember_geometry", true).toBool());
     prefLayout->addWidget(m_checkRememberGeometry);
-
-    m_checkAutostartSession = new QCheckBox("Auto-start Android session when launching LinStack", prefGroup);
-    m_checkAutostartSession->setChecked(s.value("preferences/autostart_session", true).toBool());
-    prefLayout->addWidget(m_checkAutostartSession);
-
-    m_checkPauseMinimized = new QCheckBox("Pause rendering when minimized (Battery Saver)", prefGroup);
-    m_checkPauseMinimized->setChecked(s.value("preferences/pause_minimized", false).toBool());
-    prefLayout->addWidget(m_checkPauseMinimized);
 
     layout->addWidget(prefGroup);
     layout->addStretch(1);
