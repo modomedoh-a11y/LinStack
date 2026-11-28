@@ -1456,6 +1456,7 @@ public:
     std::string getSocketName() const { return m_config.socketName; }
     int getWidth() const { return m_config.defaultWidth; }
     int getHeight() const { return m_config.defaultHeight; }
+    void setResolution(int width, int height);
 
     /**
      * @brief Returns the EGL display used by the wlroots GLES2 renderer.
@@ -2170,14 +2171,13 @@ bool WaylandSurfaceRenderer::drawQuad(GLuint program, GLint uProj, GLint uTex,
 
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(texTarget, texId);
-    glTexParameteri(texTarget, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(texTarget, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(texTarget, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(texTarget, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glTexParameteri(texTarget, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(texTarget, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glUniform1i(uTex, 0);
 
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glDisable(GL_BLEND);
 
     glDrawArrays(GL_TRIANGLES, 0, 6);
 
@@ -2358,6 +2358,24 @@ EmbeddedCompositor::EmbeddedCompositor(const EmbeddedCompositorConfig &config)
 
 EmbeddedCompositor::~EmbeddedCompositor() {
     shutdown();
+}
+
+void EmbeddedCompositor::setResolution(int width, int height) {
+    if (width <= 0 || height <= 0) return;
+    m_config.defaultWidth = width;
+    m_config.defaultHeight = height;
+    if (m_headlessOutput) {
+        wlr_bridge_output_configure(m_headlessOutput, width, height,
+                                    m_config.refreshRate > 0 ? m_config.refreshRate : 60);
+    }
+    if (m_activeToplevel) {
+        wlr_bridge_xdg_toplevel_set_size(m_activeToplevel, width, height);
+        struct wlr_xdg_surface *base = wlr_bridge_xdg_toplevel_get_base(m_activeToplevel);
+        if (base) {
+            wlr_bridge_xdg_surface_schedule_configure(base);
+        }
+    }
+    flush();
 }
 
 bool EmbeddedCompositor::makeCurrent() {
@@ -19292,6 +19310,51 @@ HealthReport DiagnosticsEngine::runDiagnosticsSync()
 #include <functional>
 #include <unistd.h>
 
+namespace {
+QSize resolveConfiguredResolution(QScreen *scr) {
+    QSize nativeScr(1920, 1080);
+    if (scr && scr->size().width() > 0 && scr->size().height() > 0) {
+        nativeScr = scr->size();
+    }
+    QSettings s("LinStack", "LinStack");
+    QString res = s.value("display/resolution", "").toString().trimmed();
+    if (res.isEmpty() || res.startsWith("Native (")) {
+        return nativeScr;
+    }
+    if (res == "Custom") {
+        int cw = s.value("display/custom_width", nativeScr.width()).toInt();
+        int ch = s.value("display/custom_height", nativeScr.height()).toInt();
+        if (cw >= 320 && ch >= 240) return QSize(cw, ch);
+        return nativeScr;
+    }
+    QStringList parts = res.split(" x ", Qt::SkipEmptyParts);
+    if (parts.size() >= 2) {
+        bool okW = false, okH = false;
+        int w = parts[0].trimmed().toInt(&okW);
+        int h = parts[1].trimmed().section(' ', 0, 0).toInt(&okH);
+        if (okW && okH && w > 0 && h > 0) {
+            return QSize(w, h);
+        }
+    }
+    return nativeScr;
+}
+
+int resolveConfiguredDpi() {
+    QSettings s("LinStack", "LinStack");
+    int d = s.value("display/dpi", 320).toInt();
+    return qBound(120, d, 640);
+}
+
+void applyAndroidDpiProperties(int dpiVal) {
+    QString dpiStr = QString::number(qBound(120, dpiVal, 640));
+    qputenv("GRID_UNIT_PX", QByteArray::number(qMax(1, qRound(dpiVal / 20.0))));
+    PathResolver::startDetachedLinstack(QStringList() << "prop" << "set" << "ro.sf.lcd_density" << dpiStr);
+    PathResolver::startDetachedLinstack(QStringList() << "prop" << "set" << "persist.linstack.lcd_density" << dpiStr);
+    PathResolver::startDetachedLinstack(QStringList() << "prop" << "set" << "persist.waydroid.lcd_density" << dpiStr);
+    PathResolver::startDetachedLinstack(QStringList() << "shell" << "wm" << "density" << dpiStr);
+}
+} // namespace
+
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
 {
@@ -19318,14 +19381,15 @@ MainWindow::MainWindow(QWidget *parent)
     const int topH  = (m_titleBar && m_titleBar->height() > 0) ? m_titleBar->height() : 48;
     const int chromeW = sideW + 2;
     const int chromeH = topH + 2;
-    const double scrAr = static_cast<double>(scrSize.width()) / static_cast<double>(scrSize.height());
+    QSize initTargetRes = resolveConfiguredResolution(screen() ? screen() : QGuiApplication::primaryScreen());
+    const double scrAr = static_cast<double>(initTargetRes.width()) / static_cast<double>(initTargetRes.height());
 
     // 1. Minimum window size = half of user screen dimensions (1/2) for net viewport + toolbars
     int minNetW = scrSize.width() / 2;
     int minNetH = qRound(minNetW / scrAr);
     setMinimumSize(minNetW + chromeW, minNetH + chromeH);
 
-    // 2. Initial startup size = two-thirds of user screen dimensions (2/3) for net Android Canvas
+    // 2. Initial startup size = two-thirds of user screen dimensions (2/3) matching target aspect ratio
     int targetNetW = (scrSize.width() * 2) / 3;
     int targetNetH = qRound(targetNetW / scrAr);
 
@@ -19379,6 +19443,17 @@ MainWindow::MainWindow(QWidget *parent)
                 QRect clampedRect = savedRect;
                 if (clampedRect.width() > availRect.width()) clampedRect.setWidth(availRect.width());
                 if (clampedRect.height() > availRect.height()) clampedRect.setHeight(availRect.height());
+
+                // Enforce current configured aspect ratio on the net viewport to prevent black bars
+                int netW = clampedRect.width() - realChromeW;
+                int netH = qRound(netW / scrAr);
+                if (netH + realChromeH > availRect.height()) {
+                    netH = availRect.height() - realChromeH;
+                    netW = qRound(netH * scrAr);
+                }
+                clampedRect.setWidth(netW + realChromeW);
+                clampedRect.setHeight(netH + realChromeH);
+
                 if (!availRect.intersects(clampedRect)) {
                     clampedRect.moveCenter(availRect.center());
                 }
@@ -19414,6 +19489,51 @@ MainWindow::~MainWindow()
         delete m_service;
         m_service = nullptr;
     }
+}
+
+void MainWindow::adjustWindowToAspectRatio(int targetW, int targetH)
+{
+    if (targetW <= 0 || targetH <= 0) return;
+
+    QScreen *scr = screen() ? screen() : QGuiApplication::primaryScreen();
+    QSize scrSize = scr ? scr->size() : QSize(1440, 900);
+    QRect availRect = scr ? scr->availableGeometry() : QRect(0, 0, 1440, 900);
+
+    int chromeW = (m_sideToolBar ? m_sideToolBar->width() : 32) + 2;
+    int chromeH = (m_titleBar ? m_titleBar->height() : 32) + 2;
+    double ar = static_cast<double>(targetW) / static_cast<double>(targetH);
+
+    int minNetW = scrSize.width() / 2;
+    int minNetH = qRound(minNetW / ar);
+    setMinimumSize(minNetW + chromeW, minNetH + chromeH);
+
+    if (isFullScreen() || isMaximized()) return;
+
+    int curNetW = qMax(minNetW, width() - chromeW);
+    int newNetW = curNetW;
+    int newNetH = qRound(newNetW / ar);
+
+    int maxNetW = availRect.width() - chromeW;
+    int maxNetH = availRect.height() - chromeH;
+    if (newNetW > maxNetW) {
+        newNetW = maxNetW;
+        newNetH = qRound(newNetW / ar);
+    }
+    if (newNetH > maxNetH) {
+        newNetH = maxNetH;
+        newNetW = qRound(newNetH * ar);
+    }
+
+    int finalW = newNetW + chromeW;
+    int finalH = newNetH + chromeH;
+    QPoint center = geometry().center();
+    QRect newGeom(0, 0, finalW, finalH);
+    newGeom.moveCenter(center);
+    if (newGeom.left() < availRect.left()) newGeom.moveLeft(availRect.left());
+    if (newGeom.top() < availRect.top()) newGeom.moveTop(availRect.top());
+    if (newGeom.right() > availRect.right()) newGeom.moveRight(availRect.right());
+    if (newGeom.bottom() > availRect.bottom()) newGeom.moveBottom(availRect.bottom());
+    setGeometry(newGeom);
 }
 
 QSize MainWindow::calculateNetViewportSize() const
@@ -19548,10 +19668,8 @@ void MainWindow::setupUi()
     connect(m_canvas, &AndroidCanvas::waylandClientConnected, this, [this]() {
         LOG_INFO("MainWindow", "Wayland client connected -> applying Android display props & launching UI...");
         if (m_service) {
-            QSize scr(1440, 900);
-            if (QScreen *s = screen() ? screen() : QGuiApplication::primaryScreen()) {
-                if (s->size().width() > 0 && s->size().height() > 0) scr = s->size();
-            }
+            QScreen *s = screen() ? screen() : QGuiApplication::primaryScreen();
+            QSize scr = resolveConfiguredResolution(s);
             m_service->setDesiredResolution(scr.width(), scr.height());
             // Apply linstack prop set commands now that waydroidplatform is ready
             // Short delay (1.5s) for SurfaceFlinger to stabilize before updating properties via Binder
@@ -19563,6 +19681,7 @@ void MainWindow::setupUi()
                 PathResolver::startDetachedLinstack(QStringList() << "prop" << "set" << "persist.linstack.height" << heightStr);
                 PathResolver::startDetachedLinstack(QStringList() << "prop" << "set" << "persist.waydroid.width" << widthStr);
                 PathResolver::startDetachedLinstack(QStringList() << "prop" << "set" << "persist.waydroid.height" << heightStr);
+                applyAndroidDpiProperties(resolveConfiguredDpi());
 
                 if (!m_pendingLaunchPackage.isEmpty()) {
                     QString pkg = m_pendingLaunchPackage;
@@ -19585,13 +19704,10 @@ void MainWindow::setupUi()
     // --- Background Service Initialization & Wiring ---
     m_service = new LinstackService(this);
 
-    // Detect user screen resolution and aspect ratio to pass to Android before boot
-    QSize androidRes(1920, 1080);
-    if (QScreen *scr = QGuiApplication::primaryScreen()) {
-        if (scr->size().width() > 0 && scr->size().height() > 0) {
-            androidRes = scr->size();
-        }
-    }
+    // Detect configured resolution & DPI before booting container session
+    QSize androidRes = resolveConfiguredResolution(QGuiApplication::primaryScreen());
+    int configuredDpi = resolveConfiguredDpi();
+    qputenv("GRID_UNIT_PX", QByteArray::number(qMax(1, qRound(configuredDpi / 20.0))));
 
     // Initialize uinput touch bridge for low-latency LinStack input
     m_uinputBridge = new UInputTouchBridge(this);
@@ -20046,14 +20162,26 @@ void MainWindow::handleSettings()
                 m_service->setAdbBridgeEnabled(m_settingsDialog->isAdbBridgeEnabled());
             }
             if (m_settingsDialog->isSharedStorageEnabled()) mountShared(m_settingsDialog->sharedStoragePath(), false); else unmountShared(false);
-            // Preserve user screen aspect ratio when saving settings
-            if (QScreen *scr = screen() ? screen() : QGuiApplication::primaryScreen()) {
-                if (scr->size().width() > 0 && scr->size().height() > 0) {
-                    m_canvas->setBaseResolution(scr->size().width(), scr->size().height());
-                    if (m_uinputBridge) {
-                        m_uinputBridge->initialize(scr->size().width(), scr->size().height());
-                    }
+            // Apply selected display resolution (Native, Preset, or Custom)
+            QSize targetRes = m_settingsDialog->baseResolutionSize();
+            if (targetRes.width() > 0 && targetRes.height() > 0) {
+                m_canvas->setBaseResolution(targetRes.width(), targetRes.height());
+                adjustWindowToAspectRatio(targetRes.width(), targetRes.height());
+                if (m_uinputBridge) {
+                    m_uinputBridge->initialize(targetRes.width(), targetRes.height());
                 }
+                if (m_service) {
+                    m_service->setDesiredResolution(targetRes.width(), targetRes.height());
+                }
+                QString wStr = QString::number(targetRes.width());
+                QString hStr = QString::number(targetRes.height());
+                PathResolver::startDetachedLinstack(QStringList() << "prop" << "set" << "persist.linstack.width" << wStr);
+                PathResolver::startDetachedLinstack(QStringList() << "prop" << "set" << "persist.linstack.height" << hStr);
+                PathResolver::startDetachedLinstack(QStringList() << "prop" << "set" << "persist.waydroid.width" << wStr);
+                PathResolver::startDetachedLinstack(QStringList() << "prop" << "set" << "persist.waydroid.height" << hStr);
+                int targetDpi = m_settingsDialog->dpi();
+                applyAndroidDpiProperties(targetDpi);
+                m_canvas->showToast(QString("🖥 Display set to %1x%2 @ %3 DPI").arg(wStr, hStr).arg(targetDpi), 4000);
             }
         });
     }
@@ -22827,6 +22955,8 @@ void KeymapperOverlay::paintEvent(QPaintEvent *event)
 #include <QHeaderView>
 #include <QPainter>
 #include <QSize>
+#include <QGuiApplication>
+#include <QScreen>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QSettings>
@@ -23067,7 +23197,13 @@ void SettingsDialog::setupUi()
         // 2. Display
         s.setValue("display/orientation", m_radioPortrait->isChecked() ? 1 : 0);
         s.setValue("display/resolution", m_comboResolution->currentText());
+        s.setValue("display/custom_width", m_spinCustomWidth->value());
+        s.setValue("display/custom_height", m_spinCustomHeight->value());
         s.setValue("display/dpi", dpi());
+        s.setValue("display/dpi_is_custom", m_comboDpi->currentText() == "Custom");
+        if (m_spinCustomDpi) {
+            s.setValue("display/custom_dpi", m_spinCustomDpi->value());
+        }
 
         // 3. Graphics & Audio
         s.setValue("graphics/renderer", m_comboRenderer->currentIndex());
@@ -23190,38 +23326,145 @@ QWidget *SettingsDialog::createDisplayTab()
     layout->addWidget(oriGroup);
 
     // Resolution Presets
+    QSize nativeScr(1920, 1080);
+    if (QScreen *scr = QGuiApplication::primaryScreen()) {
+        if (scr->size().width() > 0 && scr->size().height() > 0) {
+            nativeScr = scr->size();
+        }
+    }
+    const QString nativeLabel = QString("Native (%1 x %2)").arg(nativeScr.width()).arg(nativeScr.height());
+
     auto *resGroup = new QGroupBox("Display Resolution", tab);
     resGroup->setStyleSheet("QGroupBox { color: #10B981; font-weight: 700; border: 1px solid #1F2937; border-radius: 6px; margin-top: 6px; padding-top: 14px; }");
     auto *resLayout = new QVBoxLayout(resGroup);
-    m_comboResolution = new QComboBox(resGroup);
-    m_comboResolution->addItem("1920 x 1080 (FHD - Recommended)");
-    m_comboResolution->addItem("1600 x 900 (HD+ - Balanced)");
-    m_comboResolution->addItem("1280 x 720 (HD - High Performance)");
-    m_comboResolution->addItem("960 x 540 (qHD - Maximum Framerates)");
-    m_comboResolution->addItem("2560 x 1440 (2K QHD)");
-    m_comboResolution->addItem("3840 x 2160 (4K UHD Extreme)");
-    m_comboResolution->addItem("Custom (Set via linstack prop wm density)");
+    resLayout->setSpacing(10);
 
-    QString savedRes = s.value("display/resolution", "1920 x 1080 (FHD - Recommended)").toString();
+    m_comboResolution = new QComboBox(resGroup);
+    m_comboResolution->addItem(nativeLabel);
+    const QStringList presets = {
+        "1920 x 1080 (FHD)",
+        "1600 x 900 (HD+)",
+        "1280 x 720 (HD)",
+        "960 x 540 (qHD)",
+        "2560 x 1440 (2K QHD)",
+        "3840 x 2160 (4K UHD)"
+    };
+    for (const QString &p : presets) {
+        if (!p.startsWith(QString("%1 x %2").arg(nativeScr.width()).arg(nativeScr.height()))) {
+            m_comboResolution->addItem(p);
+        }
+    }
+    m_comboResolution->addItem("Custom");
+
+    QString savedRes = s.value("display/resolution", nativeLabel).toString();
     int resIdx = m_comboResolution->findText(savedRes);
-    if (resIdx >= 0) m_comboResolution->setCurrentIndex(resIdx);
+    if (resIdx >= 0) {
+        m_comboResolution->setCurrentIndex(resIdx);
+    } else if (savedRes.startsWith("Native (")) {
+        m_comboResolution->setCurrentIndex(0);
+    } else {
+        m_comboResolution->setCurrentIndex(0);
+    }
     resLayout->addWidget(m_comboResolution);
+
+    // Custom Width & Height Inputs (shown only when "Custom" is selected)
+    m_customResWidget = new QWidget(resGroup);
+    auto *customLayout = new QHBoxLayout(m_customResWidget);
+    customLayout->setContentsMargins(0, 2, 0, 2);
+    customLayout->setSpacing(10);
+
+    const QString spinStyle =
+        "QSpinBox { background-color: #0D121D; color: #00FF66; border: 1px solid #1F2937; "
+        "border-radius: 5px; padding: 5px 8px; font-weight: 700; font-family: monospace; }"
+        "QSpinBox:focus { border-color: #10B981; }";
+
+    auto *lblW = new QLabel("Width:", m_customResWidget);
+    lblW->setStyleSheet("color: #9CA3AF; font-size: 12px;");
+    m_spinCustomWidth = new QSpinBox(m_customResWidget);
+    m_spinCustomWidth->setRange(320, 7680);
+    m_spinCustomWidth->setSingleStep(10);
+    m_spinCustomWidth->setSuffix(" px");
+    m_spinCustomWidth->setStyleSheet(spinStyle);
+    m_spinCustomWidth->setValue(s.value("display/custom_width", nativeScr.width()).toInt());
+
+    auto *lblH = new QLabel("Height:", m_customResWidget);
+    lblH->setStyleSheet("color: #9CA3AF; font-size: 12px;");
+    m_spinCustomHeight = new QSpinBox(m_customResWidget);
+    m_spinCustomHeight->setRange(240, 4320);
+    m_spinCustomHeight->setSingleStep(10);
+    m_spinCustomHeight->setSuffix(" px");
+    m_spinCustomHeight->setStyleSheet(spinStyle);
+    m_spinCustomHeight->setValue(s.value("display/custom_height", nativeScr.height()).toInt());
+
+    customLayout->addWidget(lblW);
+    customLayout->addWidget(m_spinCustomWidth, 1);
+    customLayout->addWidget(lblH);
+    customLayout->addWidget(m_spinCustomHeight, 1);
+    resLayout->addWidget(m_customResWidget);
+
+    m_customResWidget->setVisible(m_comboResolution->currentText() == "Custom");
+    connect(m_comboResolution, &QComboBox::currentTextChanged, this, [this](const QString &text) {
+        if (m_customResWidget) {
+            m_customResWidget->setVisible(text == "Custom");
+        }
+    });
+
     layout->addWidget(resGroup);
 
     // Pixel Density (DPI)
     auto *dpiGroup = new QGroupBox("Pixel Density (DPI)", tab);
     dpiGroup->setStyleSheet("QGroupBox { color: #10B981; font-weight: 700; border: 1px solid #1F2937; border-radius: 6px; margin-top: 6px; padding-top: 14px; }");
     auto *dpiLayout = new QVBoxLayout(dpiGroup);
+    dpiLayout->setSpacing(10);
+
     m_comboDpi = new QComboBox(dpiGroup);
     m_comboDpi->addItem("Ultra High DPI (480 DPI)", 480);
     m_comboDpi->addItem("High DPI (320 DPI) - Crisp fonts && gaming HUD", 320);
     m_comboDpi->addItem("Medium DPI (240 DPI) - Standard Android layout", 240);
     m_comboDpi->addItem("Low DPI (160 DPI) - Maximum screen space", 160);
+    m_comboDpi->addItem("Custom", -1);
 
     int savedDpi = s.value("display/dpi", 320).toInt();
-    int dpiIdx = m_comboDpi->findData(savedDpi);
-    if (dpiIdx >= 0) m_comboDpi->setCurrentIndex(dpiIdx); else m_comboDpi->setCurrentIndex(1);
+    bool isCustomDpi = s.value("display/dpi_is_custom", false).toBool();
+    if (isCustomDpi) {
+        m_comboDpi->setCurrentIndex(m_comboDpi->count() - 1);
+    } else {
+        int dpiIdx = m_comboDpi->findData(savedDpi);
+        if (dpiIdx >= 0) {
+            m_comboDpi->setCurrentIndex(dpiIdx);
+        } else {
+            m_comboDpi->setCurrentIndex(m_comboDpi->count() - 1);
+            isCustomDpi = true;
+        }
+    }
     dpiLayout->addWidget(m_comboDpi);
+
+    // Custom DPI Input (shown only when "Custom" is selected)
+    m_customDpiWidget = new QWidget(dpiGroup);
+    auto *customDpiLayout = new QHBoxLayout(m_customDpiWidget);
+    customDpiLayout->setContentsMargins(0, 2, 0, 2);
+    customDpiLayout->setSpacing(10);
+
+    auto *lblDpiVal = new QLabel("Custom DPI:", m_customDpiWidget);
+    lblDpiVal->setStyleSheet("color: #9CA3AF; font-size: 12px;");
+    m_spinCustomDpi = new QSpinBox(m_customDpiWidget);
+    m_spinCustomDpi->setRange(120, 640);
+    m_spinCustomDpi->setSingleStep(10);
+    m_spinCustomDpi->setSuffix(" DPI");
+    m_spinCustomDpi->setStyleSheet(spinStyle);
+    m_spinCustomDpi->setValue(s.value("display/custom_dpi", savedDpi).toInt());
+
+    customDpiLayout->addWidget(lblDpiVal);
+    customDpiLayout->addWidget(m_spinCustomDpi, 1);
+    dpiLayout->addWidget(m_customDpiWidget);
+
+    m_customDpiWidget->setVisible(m_comboDpi->currentText() == "Custom");
+    connect(m_comboDpi, &QComboBox::currentTextChanged, this, [this](const QString &text) {
+        if (m_customDpiWidget) {
+            m_customDpiWidget->setVisible(text == "Custom");
+        }
+    });
+
     layout->addWidget(dpiGroup);
 
     layout->addStretch(1);
@@ -23613,8 +23856,31 @@ QString SettingsDialog::resolution() const
 
 QSize SettingsDialog::baseResolutionSize() const
 {
-    if (!m_comboResolution) return QSize(1920, 1080);
-    QString text = m_comboResolution->currentText();
+    QSize nativeScr(1920, 1080);
+    if (QScreen *scr = QGuiApplication::primaryScreen()) {
+        if (scr->size().width() > 0 && scr->size().height() > 0) {
+            nativeScr = scr->size();
+        }
+    }
+    if (!m_comboResolution) return nativeScr;
+
+    QString text = m_comboResolution->currentText().trimmed();
+    if (text == "Custom" && m_spinCustomWidth && m_spinCustomHeight) {
+        return QSize(m_spinCustomWidth->value(), m_spinCustomHeight->value());
+    }
+    if (text.startsWith("Native (")) {
+        QString inner = text.mid(8);
+        inner.chop(1);
+        QStringList parts = inner.split(" x ", Qt::SkipEmptyParts);
+        if (parts.size() >= 2) {
+            bool okW = false, okH = false;
+            int w = parts[0].trimmed().toInt(&okW);
+            int h = parts[1].trimmed().toInt(&okH);
+            if (okW && okH && w > 0 && h > 0) return QSize(w, h);
+        }
+        return nativeScr;
+    }
+
     QStringList parts = text.split(" x ", Qt::SkipEmptyParts);
     if (parts.size() >= 2) {
         bool okW = false, okH = false;
@@ -23624,12 +23890,17 @@ QSize SettingsDialog::baseResolutionSize() const
             return QSize(w, h);
         }
     }
-    return QSize(1920, 1080);
+    return nativeScr;
 }
 
 int SettingsDialog::dpi() const
 {
-    return m_comboDpi ? m_comboDpi->currentData().toInt() : 320;
+    if (!m_comboDpi) return 320;
+    if (m_comboDpi->currentText() == "Custom" && m_spinCustomDpi) {
+        return m_spinCustomDpi->value();
+    }
+    int val = m_comboDpi->currentData().toInt();
+    return val > 0 ? val : 320;
 }
 
 QString SettingsDialog::deviceProfile() const
@@ -23869,6 +24140,29 @@ AndroidCanvas::AndroidCanvas(QWidget *parent)
         if (s.width() > 0 && s.height() > 0) {
             m_baseWidth = s.width();
             m_baseHeight = s.height();
+        }
+    }
+    {
+        QSettings settings("LinStack", "LinStack");
+        QString resStr = settings.value("display/resolution", "").toString().trimmed();
+        if (resStr == "Custom") {
+            int cw = settings.value("display/custom_width", m_baseWidth).toInt();
+            int ch = settings.value("display/custom_height", m_baseHeight).toInt();
+            if (cw >= 320 && ch >= 240) {
+                m_baseWidth = cw;
+                m_baseHeight = ch;
+            }
+        } else if (!resStr.isEmpty() && !resStr.startsWith("Native (")) {
+            QStringList parts = resStr.split(" x ", Qt::SkipEmptyParts);
+            if (parts.size() >= 2) {
+                bool okW = false, okH = false;
+                int w = parts[0].trimmed().toInt(&okW);
+                int h = parts[1].trimmed().section(' ', 0, 0).toInt(&okH);
+                if (okW && okH && w > 0 && h > 0) {
+                    m_baseWidth = w;
+                    m_baseHeight = h;
+                }
+            }
         }
     }
     m_aspectRatio = std::make_unique<AspectRatioWindow>(m_baseWidth, m_baseHeight);
@@ -24229,7 +24523,11 @@ void AndroidCanvas::setBaseResolution(int baseWidth, int baseHeight)
     if (m_aspectRatio) {
         m_aspectRatio->setTargetResolution(m_baseWidth, m_baseHeight);
     }
+    if (m_compositor) {
+        m_compositor->setResolution(m_baseWidth, m_baseHeight);
+    }
     updateCanvasGeometry();
+    update();
 }
 
 void AndroidCanvas::updateCanvasGeometry()
@@ -24279,8 +24577,9 @@ void AndroidCanvas::initializeGL()
 
 void AndroidCanvas::paintGL()
 {
-    int w = width();
-    int h = height();
+    const qreal dpr = devicePixelRatioF();
+    int w = qRound(width() * dpr);
+    int h = qRound(height() * dpr);
     if (w <= 0 || h <= 0) return;
 
     glClearColor(0.05f, 0.05f, 0.07f, 1.0f);
@@ -24289,9 +24588,11 @@ void AndroidCanvas::paintGL()
     ViewportRect vp;
     if (m_aspectRatio) {
         vp = m_aspectRatio->computeViewport(w, h);
-        m_viewportRect = QRect(vp.x, vp.y, vp.width, vp.height);
+        ViewportRect logicalVp = m_aspectRatio->computeViewport(width(), height());
+        m_viewportRect = QRect(logicalVp.x, logicalVp.y, logicalVp.width, logicalVp.height);
     } else {
         vp = ViewportRect{0, 0, w, h};
+        m_viewportRect = QRect(0, 0, width(), height());
     }
 
     if (!m_surfaceRenderer) return;
@@ -24310,7 +24611,8 @@ void AndroidCanvas::paintGL()
         if (m_aspectRatio) {
             m_aspectRatio->setTargetResolution(m_baseWidth, m_baseHeight);
             vp = m_aspectRatio->computeViewport(w, h);
-            m_viewportRect = QRect(vp.x, vp.y, vp.width, vp.height);
+            ViewportRect logicalVp = m_aspectRatio->computeViewport(width(), height());
+            m_viewportRect = QRect(logicalVp.x, logicalVp.y, logicalVp.width, logicalVp.height);
         }
     }
 
@@ -30324,6 +30626,7 @@ private:
     bool isContainerInitialized() const;
     void promptFirstTimeInitialization();
     QSize calculateNetViewportSize() const;
+    void adjustWindowToAspectRatio(int targetW, int targetH);
     void checkEdgeResize(const QPoint &pos);
     Qt::Edges calculateEdges(const QPoint &pos);
 
@@ -30694,6 +30997,7 @@ private:
 #include <QListWidget>
 #include <QStackedWidget>
 #include <QComboBox>
+#include <QSpinBox>
 #include <QSlider>
 #include <QCheckBox>
 #include <QLineEdit>
@@ -30756,7 +31060,12 @@ private:
     QRadioButton *m_radioLandscape  = nullptr;
     QRadioButton *m_radioPortrait   = nullptr;
     QComboBox    *m_comboResolution = nullptr;
+    QWidget      *m_customResWidget = nullptr;
+    QSpinBox     *m_spinCustomWidth = nullptr;
+    QSpinBox     *m_spinCustomHeight= nullptr;
     QComboBox    *m_comboDpi        = nullptr;
+    QWidget      *m_customDpiWidget = nullptr;
+    QSpinBox     *m_spinCustomDpi   = nullptr;
 
     // 3. Graphics & Audio
     QComboBox *m_comboRenderer     = nullptr;

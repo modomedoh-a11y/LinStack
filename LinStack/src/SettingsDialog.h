@@ -15,6 +15,7 @@
 #include <QListWidget>
 #include <QStackedWidget>
 #include <QComboBox>
+#include <QSpinBox>
 #include <QSlider>
 #include <QCheckBox>
 #include <QLineEdit>
@@ -77,7 +78,12 @@ private:
     QRadioButton *m_radioLandscape  = nullptr;
     QRadioButton *m_radioPortrait   = nullptr;
     QComboBox    *m_comboResolution = nullptr;
+    QWidget      *m_customResWidget = nullptr;
+    QSpinBox     *m_spinCustomWidth = nullptr;
+    QSpinBox     *m_spinCustomHeight= nullptr;
     QComboBox    *m_comboDpi        = nullptr;
+    QWidget      *m_customDpiWidget = nullptr;
+    QSpinBox     *m_spinCustomDpi   = nullptr;
 
     // 3. Graphics & Audio
     QComboBox *m_comboRenderer     = nullptr;

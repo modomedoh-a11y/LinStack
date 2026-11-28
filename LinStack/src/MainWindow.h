@@ -66,6 +66,7 @@ private:
     bool isContainerInitialized() const;
     void promptFirstTimeInitialization();
     QSize calculateNetViewportSize() const;
+    void adjustWindowToAspectRatio(int targetW, int targetH);
     void checkEdgeResize(const QPoint &pos);
     Qt::Edges calculateEdges(const QPoint &pos);
 

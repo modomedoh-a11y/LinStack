@@ -44,6 +44,49 @@
 #include <functional>
 #include <unistd.h>
 
+namespace {
+QSize resolveConfiguredResolution(QScreen *scr) {
+    QSize nativeScr(1920, 1080);
+    if (scr && scr->size().width() > 0 && scr->size().height() > 0) {
+        nativeScr = scr->size();
+    }
+    QSettings s("LinStack", "LinStack");
+    QString res = s.value("display/resolution", "").toString().trimmed();
+    if (res.isEmpty() || res.startsWith("Native (")) {
+        return nativeScr;
+    }
+    if (res == "Custom") {
+        int cw = s.value("display/custom_width", nativeScr.width()).toInt();
+        int ch = s.value("display/custom_height", nativeScr.height()).toInt();
+        if (cw >= 320 && ch >= 240) return QSize(cw, ch);
+        return nativeScr;
+    }
+    QStringList parts = res.split(" x ", Qt::SkipEmptyParts);
+    if (parts.size() >= 2) {
+        bool okW = false, okH = false;
+        int w = parts[0].trimmed().toInt(&okW);
+        int h = parts[1].trimmed().section(' ', 0, 0).toInt(&okH);
+        if (okW && okH && w > 0 && h > 0) {
+            return QSize(w, h);
+        }
+    }
+    return nativeScr;
+}
+
+int resolveConfiguredDpi() {
+    QSettings s("LinStack", "LinStack");
+    int d = s.value("display/dpi", 320).toInt();
+    return qBound(120, d, 640);
+}
+
+void applyAndroidDpiProperties(int dpiVal) {
+    QString dpiStr = QString::number(qBound(120, dpiVal, 640));
+    qputenv("GRID_UNIT_PX", QByteArray::number(qMax(1, qRound(dpiVal / 20.0))));
+    PathResolver::startDetachedLinstack(QStringList() << "prop" << "set" << "persist.linstack.lcd_density" << dpiStr);
+    PathResolver::startDetachedLinstack(QStringList() << "prop" << "set" << "persist.waydroid.lcd_density" << dpiStr);
+}
+} // namespace
+
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
 {
@@ -70,14 +113,15 @@ MainWindow::MainWindow(QWidget *parent)
     const int topH  = (m_titleBar && m_titleBar->height() > 0) ? m_titleBar->height() : 48;
     const int chromeW = sideW + 2;
     const int chromeH = topH + 2;
-    const double scrAr = static_cast<double>(scrSize.width()) / static_cast<double>(scrSize.height());
+    QSize initTargetRes = resolveConfiguredResolution(screen() ? screen() : QGuiApplication::primaryScreen());
+    const double scrAr = static_cast<double>(initTargetRes.width()) / static_cast<double>(initTargetRes.height());
 
     // 1. Minimum window size = half of user screen dimensions (1/2) for net viewport + toolbars
     int minNetW = scrSize.width() / 2;
     int minNetH = qRound(minNetW / scrAr);
     setMinimumSize(minNetW + chromeW, minNetH + chromeH);
 
-    // 2. Initial startup size = two-thirds of user screen dimensions (2/3) for net Android Canvas
+    // 2. Initial startup size = two-thirds of user screen dimensions (2/3) matching target aspect ratio
     int targetNetW = (scrSize.width() * 2) / 3;
     int targetNetH = qRound(targetNetW / scrAr);
 
@@ -131,6 +175,17 @@ MainWindow::MainWindow(QWidget *parent)
                 QRect clampedRect = savedRect;
                 if (clampedRect.width() > availRect.width()) clampedRect.setWidth(availRect.width());
                 if (clampedRect.height() > availRect.height()) clampedRect.setHeight(availRect.height());
+
+                // Enforce current configured aspect ratio on the net viewport to prevent black bars
+                int netW = clampedRect.width() - realChromeW;
+                int netH = qRound(netW / scrAr);
+                if (netH + realChromeH > availRect.height()) {
+                    netH = availRect.height() - realChromeH;
+                    netW = qRound(netH * scrAr);
+                }
+                clampedRect.setWidth(netW + realChromeW);
+                clampedRect.setHeight(netH + realChromeH);
+
                 if (!availRect.intersects(clampedRect)) {
                     clampedRect.moveCenter(availRect.center());
                 }
@@ -166,6 +221,51 @@ MainWindow::~MainWindow()
         delete m_service;
         m_service = nullptr;
     }
+}
+
+void MainWindow::adjustWindowToAspectRatio(int targetW, int targetH)
+{
+    if (targetW <= 0 || targetH <= 0) return;
+
+    QScreen *scr = screen() ? screen() : QGuiApplication::primaryScreen();
+    QSize scrSize = scr ? scr->size() : QSize(1440, 900);
+    QRect availRect = scr ? scr->availableGeometry() : QRect(0, 0, 1440, 900);
+
+    int chromeW = (m_sideToolBar ? m_sideToolBar->width() : 32) + 2;
+    int chromeH = (m_titleBar ? m_titleBar->height() : 32) + 2;
+    double ar = static_cast<double>(targetW) / static_cast<double>(targetH);
+
+    int minNetW = scrSize.width() / 2;
+    int minNetH = qRound(minNetW / ar);
+    setMinimumSize(minNetW + chromeW, minNetH + chromeH);
+
+    if (isFullScreen() || isMaximized()) return;
+
+    int curNetW = qMax(minNetW, width() - chromeW);
+    int newNetW = curNetW;
+    int newNetH = qRound(newNetW / ar);
+
+    int maxNetW = availRect.width() - chromeW;
+    int maxNetH = availRect.height() - chromeH;
+    if (newNetW > maxNetW) {
+        newNetW = maxNetW;
+        newNetH = qRound(newNetW / ar);
+    }
+    if (newNetH > maxNetH) {
+        newNetH = maxNetH;
+        newNetW = qRound(newNetH * ar);
+    }
+
+    int finalW = newNetW + chromeW;
+    int finalH = newNetH + chromeH;
+    QPoint center = geometry().center();
+    QRect newGeom(0, 0, finalW, finalH);
+    newGeom.moveCenter(center);
+    if (newGeom.left() < availRect.left()) newGeom.moveLeft(availRect.left());
+    if (newGeom.top() < availRect.top()) newGeom.moveTop(availRect.top());
+    if (newGeom.right() > availRect.right()) newGeom.moveRight(availRect.right());
+    if (newGeom.bottom() > availRect.bottom()) newGeom.moveBottom(availRect.bottom());
+    setGeometry(newGeom);
 }
 
 QSize MainWindow::calculateNetViewportSize() const
@@ -300,10 +400,8 @@ void MainWindow::setupUi()
     connect(m_canvas, &AndroidCanvas::waylandClientConnected, this, [this]() {
         LOG_INFO("MainWindow", "Wayland client connected -> applying Android display props & launching UI...");
         if (m_service) {
-            QSize scr(1440, 900);
-            if (QScreen *s = screen() ? screen() : QGuiApplication::primaryScreen()) {
-                if (s->size().width() > 0 && s->size().height() > 0) scr = s->size();
-            }
+            QScreen *s = screen() ? screen() : QGuiApplication::primaryScreen();
+            QSize scr = resolveConfiguredResolution(s);
             m_service->setDesiredResolution(scr.width(), scr.height());
             // Apply linstack prop set commands now that waydroidplatform is ready
             // Short delay (1.5s) for SurfaceFlinger to stabilize before updating properties via Binder
@@ -315,6 +413,7 @@ void MainWindow::setupUi()
                 PathResolver::startDetachedLinstack(QStringList() << "prop" << "set" << "persist.linstack.height" << heightStr);
                 PathResolver::startDetachedLinstack(QStringList() << "prop" << "set" << "persist.waydroid.width" << widthStr);
                 PathResolver::startDetachedLinstack(QStringList() << "prop" << "set" << "persist.waydroid.height" << heightStr);
+                applyAndroidDpiProperties(resolveConfiguredDpi());
 
                 if (!m_pendingLaunchPackage.isEmpty()) {
                     QString pkg = m_pendingLaunchPackage;
@@ -337,13 +436,10 @@ void MainWindow::setupUi()
     // --- Background Service Initialization & Wiring ---
     m_service = new LinstackService(this);
 
-    // Detect user screen resolution and aspect ratio to pass to Android before boot
-    QSize androidRes(1920, 1080);
-    if (QScreen *scr = QGuiApplication::primaryScreen()) {
-        if (scr->size().width() > 0 && scr->size().height() > 0) {
-            androidRes = scr->size();
-        }
-    }
+    // Detect configured resolution & DPI before booting container session
+    QSize androidRes = resolveConfiguredResolution(QGuiApplication::primaryScreen());
+    int configuredDpi = resolveConfiguredDpi();
+    qputenv("GRID_UNIT_PX", QByteArray::number(qMax(1, qRound(configuredDpi / 20.0))));
 
     // Initialize uinput touch bridge for low-latency LinStack input
     m_uinputBridge = new UInputTouchBridge(this);
@@ -798,14 +894,26 @@ void MainWindow::handleSettings()
                 m_service->setAdbBridgeEnabled(m_settingsDialog->isAdbBridgeEnabled());
             }
             if (m_settingsDialog->isSharedStorageEnabled()) mountShared(m_settingsDialog->sharedStoragePath(), false); else unmountShared(false);
-            // Preserve user screen aspect ratio when saving settings
-            if (QScreen *scr = screen() ? screen() : QGuiApplication::primaryScreen()) {
-                if (scr->size().width() > 0 && scr->size().height() > 0) {
-                    m_canvas->setBaseResolution(scr->size().width(), scr->size().height());
-                    if (m_uinputBridge) {
-                        m_uinputBridge->initialize(scr->size().width(), scr->size().height());
-                    }
+            // Apply selected display resolution (Native, Preset, or Custom)
+            QSize targetRes = m_settingsDialog->baseResolutionSize();
+            if (targetRes.width() > 0 && targetRes.height() > 0) {
+                m_canvas->setBaseResolution(targetRes.width(), targetRes.height());
+                adjustWindowToAspectRatio(targetRes.width(), targetRes.height());
+                if (m_uinputBridge) {
+                    m_uinputBridge->initialize(targetRes.width(), targetRes.height());
                 }
+                if (m_service) {
+                    m_service->setDesiredResolution(targetRes.width(), targetRes.height());
+                }
+                QString wStr = QString::number(targetRes.width());
+                QString hStr = QString::number(targetRes.height());
+                PathResolver::startDetachedLinstack(QStringList() << "prop" << "set" << "persist.linstack.width" << wStr);
+                PathResolver::startDetachedLinstack(QStringList() << "prop" << "set" << "persist.linstack.height" << hStr);
+                PathResolver::startDetachedLinstack(QStringList() << "prop" << "set" << "persist.waydroid.width" << wStr);
+                PathResolver::startDetachedLinstack(QStringList() << "prop" << "set" << "persist.waydroid.height" << hStr);
+                int targetDpi = m_settingsDialog->dpi();
+                applyAndroidDpiProperties(targetDpi);
+                m_canvas->showToast(QString("🖥 Display set to %1x%2 @ %3 DPI").arg(wStr, hStr).arg(targetDpi), 4000);
             }
         });
     }

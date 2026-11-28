@@ -19,6 +19,8 @@
 #include <QHeaderView>
 #include <QPainter>
 #include <QSize>
+#include <QGuiApplication>
+#include <QScreen>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QSettings>
@@ -259,7 +261,13 @@ void SettingsDialog::setupUi()
         // 2. Display
         s.setValue("display/orientation", m_radioPortrait->isChecked() ? 1 : 0);
         s.setValue("display/resolution", m_comboResolution->currentText());
+        s.setValue("display/custom_width", m_spinCustomWidth->value());
+        s.setValue("display/custom_height", m_spinCustomHeight->value());
         s.setValue("display/dpi", dpi());
+        s.setValue("display/dpi_is_custom", m_comboDpi->currentText() == "Custom");
+        if (m_spinCustomDpi) {
+            s.setValue("display/custom_dpi", m_spinCustomDpi->value());
+        }
 
         // 3. Graphics & Audio
         s.setValue("graphics/renderer", m_comboRenderer->currentIndex());
@@ -382,38 +390,145 @@ QWidget *SettingsDialog::createDisplayTab()
     layout->addWidget(oriGroup);
 
     // Resolution Presets
+    QSize nativeScr(1920, 1080);
+    if (QScreen *scr = QGuiApplication::primaryScreen()) {
+        if (scr->size().width() > 0 && scr->size().height() > 0) {
+            nativeScr = scr->size();
+        }
+    }
+    const QString nativeLabel = QString("Native (%1 x %2)").arg(nativeScr.width()).arg(nativeScr.height());
+
     auto *resGroup = new QGroupBox("Display Resolution", tab);
     resGroup->setStyleSheet("QGroupBox { color: #10B981; font-weight: 700; border: 1px solid #1F2937; border-radius: 6px; margin-top: 6px; padding-top: 14px; }");
     auto *resLayout = new QVBoxLayout(resGroup);
-    m_comboResolution = new QComboBox(resGroup);
-    m_comboResolution->addItem("1920 x 1080 (FHD - Recommended)");
-    m_comboResolution->addItem("1600 x 900 (HD+ - Balanced)");
-    m_comboResolution->addItem("1280 x 720 (HD - High Performance)");
-    m_comboResolution->addItem("960 x 540 (qHD - Maximum Framerates)");
-    m_comboResolution->addItem("2560 x 1440 (2K QHD)");
-    m_comboResolution->addItem("3840 x 2160 (4K UHD Extreme)");
-    m_comboResolution->addItem("Custom (Set via linstack prop wm density)");
+    resLayout->setSpacing(10);
 
-    QString savedRes = s.value("display/resolution", "1920 x 1080 (FHD - Recommended)").toString();
+    m_comboResolution = new QComboBox(resGroup);
+    m_comboResolution->addItem(nativeLabel);
+    const QStringList presets = {
+        "1920 x 1080 (FHD)",
+        "1600 x 900 (HD+)",
+        "1280 x 720 (HD)",
+        "960 x 540 (qHD)",
+        "2560 x 1440 (2K QHD)",
+        "3840 x 2160 (4K UHD)"
+    };
+    for (const QString &p : presets) {
+        if (!p.startsWith(QString("%1 x %2").arg(nativeScr.width()).arg(nativeScr.height()))) {
+            m_comboResolution->addItem(p);
+        }
+    }
+    m_comboResolution->addItem("Custom");
+
+    QString savedRes = s.value("display/resolution", nativeLabel).toString();
     int resIdx = m_comboResolution->findText(savedRes);
-    if (resIdx >= 0) m_comboResolution->setCurrentIndex(resIdx);
+    if (resIdx >= 0) {
+        m_comboResolution->setCurrentIndex(resIdx);
+    } else if (savedRes.startsWith("Native (")) {
+        m_comboResolution->setCurrentIndex(0);
+    } else {
+        m_comboResolution->setCurrentIndex(0);
+    }
     resLayout->addWidget(m_comboResolution);
+
+    // Custom Width & Height Inputs (shown only when "Custom" is selected)
+    m_customResWidget = new QWidget(resGroup);
+    auto *customLayout = new QHBoxLayout(m_customResWidget);
+    customLayout->setContentsMargins(0, 2, 0, 2);
+    customLayout->setSpacing(10);
+
+    const QString spinStyle =
+        "QSpinBox { background-color: #0D121D; color: #00FF66; border: 1px solid #1F2937; "
+        "border-radius: 5px; padding: 5px 8px; font-weight: 700; font-family: monospace; }"
+        "QSpinBox:focus { border-color: #10B981; }";
+
+    auto *lblW = new QLabel("Width:", m_customResWidget);
+    lblW->setStyleSheet("color: #9CA3AF; font-size: 12px;");
+    m_spinCustomWidth = new QSpinBox(m_customResWidget);
+    m_spinCustomWidth->setRange(320, 7680);
+    m_spinCustomWidth->setSingleStep(10);
+    m_spinCustomWidth->setSuffix(" px");
+    m_spinCustomWidth->setStyleSheet(spinStyle);
+    m_spinCustomWidth->setValue(s.value("display/custom_width", nativeScr.width()).toInt());
+
+    auto *lblH = new QLabel("Height:", m_customResWidget);
+    lblH->setStyleSheet("color: #9CA3AF; font-size: 12px;");
+    m_spinCustomHeight = new QSpinBox(m_customResWidget);
+    m_spinCustomHeight->setRange(240, 4320);
+    m_spinCustomHeight->setSingleStep(10);
+    m_spinCustomHeight->setSuffix(" px");
+    m_spinCustomHeight->setStyleSheet(spinStyle);
+    m_spinCustomHeight->setValue(s.value("display/custom_height", nativeScr.height()).toInt());
+
+    customLayout->addWidget(lblW);
+    customLayout->addWidget(m_spinCustomWidth, 1);
+    customLayout->addWidget(lblH);
+    customLayout->addWidget(m_spinCustomHeight, 1);
+    resLayout->addWidget(m_customResWidget);
+
+    m_customResWidget->setVisible(m_comboResolution->currentText() == "Custom");
+    connect(m_comboResolution, &QComboBox::currentTextChanged, this, [this](const QString &text) {
+        if (m_customResWidget) {
+            m_customResWidget->setVisible(text == "Custom");
+        }
+    });
+
     layout->addWidget(resGroup);
 
     // Pixel Density (DPI)
     auto *dpiGroup = new QGroupBox("Pixel Density (DPI)", tab);
     dpiGroup->setStyleSheet("QGroupBox { color: #10B981; font-weight: 700; border: 1px solid #1F2937; border-radius: 6px; margin-top: 6px; padding-top: 14px; }");
     auto *dpiLayout = new QVBoxLayout(dpiGroup);
+    dpiLayout->setSpacing(10);
+
     m_comboDpi = new QComboBox(dpiGroup);
     m_comboDpi->addItem("Ultra High DPI (480 DPI)", 480);
     m_comboDpi->addItem("High DPI (320 DPI) - Crisp fonts && gaming HUD", 320);
     m_comboDpi->addItem("Medium DPI (240 DPI) - Standard Android layout", 240);
     m_comboDpi->addItem("Low DPI (160 DPI) - Maximum screen space", 160);
+    m_comboDpi->addItem("Custom", -1);
 
     int savedDpi = s.value("display/dpi", 320).toInt();
-    int dpiIdx = m_comboDpi->findData(savedDpi);
-    if (dpiIdx >= 0) m_comboDpi->setCurrentIndex(dpiIdx); else m_comboDpi->setCurrentIndex(1);
+    bool isCustomDpi = s.value("display/dpi_is_custom", false).toBool();
+    if (isCustomDpi) {
+        m_comboDpi->setCurrentIndex(m_comboDpi->count() - 1);
+    } else {
+        int dpiIdx = m_comboDpi->findData(savedDpi);
+        if (dpiIdx >= 0) {
+            m_comboDpi->setCurrentIndex(dpiIdx);
+        } else {
+            m_comboDpi->setCurrentIndex(m_comboDpi->count() - 1);
+            isCustomDpi = true;
+        }
+    }
     dpiLayout->addWidget(m_comboDpi);
+
+    // Custom DPI Input (shown only when "Custom" is selected)
+    m_customDpiWidget = new QWidget(dpiGroup);
+    auto *customDpiLayout = new QHBoxLayout(m_customDpiWidget);
+    customDpiLayout->setContentsMargins(0, 2, 0, 2);
+    customDpiLayout->setSpacing(10);
+
+    auto *lblDpiVal = new QLabel("Custom DPI:", m_customDpiWidget);
+    lblDpiVal->setStyleSheet("color: #9CA3AF; font-size: 12px;");
+    m_spinCustomDpi = new QSpinBox(m_customDpiWidget);
+    m_spinCustomDpi->setRange(120, 640);
+    m_spinCustomDpi->setSingleStep(10);
+    m_spinCustomDpi->setSuffix(" DPI");
+    m_spinCustomDpi->setStyleSheet(spinStyle);
+    m_spinCustomDpi->setValue(s.value("display/custom_dpi", savedDpi).toInt());
+
+    customDpiLayout->addWidget(lblDpiVal);
+    customDpiLayout->addWidget(m_spinCustomDpi, 1);
+    dpiLayout->addWidget(m_customDpiWidget);
+
+    m_customDpiWidget->setVisible(m_comboDpi->currentText() == "Custom");
+    connect(m_comboDpi, &QComboBox::currentTextChanged, this, [this](const QString &text) {
+        if (m_customDpiWidget) {
+            m_customDpiWidget->setVisible(text == "Custom");
+        }
+    });
+
     layout->addWidget(dpiGroup);
 
     layout->addStretch(1);
@@ -805,8 +920,31 @@ QString SettingsDialog::resolution() const
 
 QSize SettingsDialog::baseResolutionSize() const
 {
-    if (!m_comboResolution) return QSize(1920, 1080);
-    QString text = m_comboResolution->currentText();
+    QSize nativeScr(1920, 1080);
+    if (QScreen *scr = QGuiApplication::primaryScreen()) {
+        if (scr->size().width() > 0 && scr->size().height() > 0) {
+            nativeScr = scr->size();
+        }
+    }
+    if (!m_comboResolution) return nativeScr;
+
+    QString text = m_comboResolution->currentText().trimmed();
+    if (text == "Custom" && m_spinCustomWidth && m_spinCustomHeight) {
+        return QSize(m_spinCustomWidth->value(), m_spinCustomHeight->value());
+    }
+    if (text.startsWith("Native (")) {
+        QString inner = text.mid(8);
+        inner.chop(1);
+        QStringList parts = inner.split(" x ", Qt::SkipEmptyParts);
+        if (parts.size() >= 2) {
+            bool okW = false, okH = false;
+            int w = parts[0].trimmed().toInt(&okW);
+            int h = parts[1].trimmed().toInt(&okH);
+            if (okW && okH && w > 0 && h > 0) return QSize(w, h);
+        }
+        return nativeScr;
+    }
+
     QStringList parts = text.split(" x ", Qt::SkipEmptyParts);
     if (parts.size() >= 2) {
         bool okW = false, okH = false;
@@ -816,12 +954,17 @@ QSize SettingsDialog::baseResolutionSize() const
             return QSize(w, h);
         }
     }
-    return QSize(1920, 1080);
+    return nativeScr;
 }
 
 int SettingsDialog::dpi() const
 {
-    return m_comboDpi ? m_comboDpi->currentData().toInt() : 320;
+    if (!m_comboDpi) return 320;
+    if (m_comboDpi->currentText() == "Custom" && m_spinCustomDpi) {
+        return m_spinCustomDpi->value();
+    }
+    int val = m_comboDpi->currentData().toInt();
+    return val > 0 ? val : 320;
 }
 
 QString SettingsDialog::deviceProfile() const

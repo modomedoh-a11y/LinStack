@@ -86,6 +86,7 @@ public:
     std::string getSocketName() const { return m_config.socketName; }
     int getWidth() const { return m_config.defaultWidth; }
     int getHeight() const { return m_config.defaultHeight; }
+    void setResolution(int width, int height);
 
     /**
      * @brief Returns the EGL display used by the wlroots GLES2 renderer.

@@ -25,6 +25,24 @@ EmbeddedCompositor::~EmbeddedCompositor() {
     shutdown();
 }
 
+void EmbeddedCompositor::setResolution(int width, int height) {
+    if (width <= 0 || height <= 0) return;
+    m_config.defaultWidth = width;
+    m_config.defaultHeight = height;
+    if (m_headlessOutput) {
+        wlr_bridge_output_configure(m_headlessOutput, width, height,
+                                    m_config.refreshRate > 0 ? m_config.refreshRate : 60);
+    }
+    if (m_activeToplevel) {
+        wlr_bridge_xdg_toplevel_set_size(m_activeToplevel, width, height);
+        struct wlr_xdg_surface *base = wlr_bridge_xdg_toplevel_get_base(m_activeToplevel);
+        if (base) {
+            wlr_bridge_xdg_surface_schedule_configure(base);
+        }
+    }
+    flush();
+}
+
 bool EmbeddedCompositor::makeCurrent() {
     EGLDisplay dpy = getEglDisplay();
     EGLContext ctx = getEglContext();

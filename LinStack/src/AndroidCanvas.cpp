@@ -105,6 +105,29 @@ AndroidCanvas::AndroidCanvas(QWidget *parent)
             m_baseHeight = s.height();
         }
     }
+    {
+        QSettings settings("LinStack", "LinStack");
+        QString resStr = settings.value("display/resolution", "").toString().trimmed();
+        if (resStr == "Custom") {
+            int cw = settings.value("display/custom_width", m_baseWidth).toInt();
+            int ch = settings.value("display/custom_height", m_baseHeight).toInt();
+            if (cw >= 320 && ch >= 240) {
+                m_baseWidth = cw;
+                m_baseHeight = ch;
+            }
+        } else if (!resStr.isEmpty() && !resStr.startsWith("Native (")) {
+            QStringList parts = resStr.split(" x ", Qt::SkipEmptyParts);
+            if (parts.size() >= 2) {
+                bool okW = false, okH = false;
+                int w = parts[0].trimmed().toInt(&okW);
+                int h = parts[1].trimmed().section(' ', 0, 0).toInt(&okH);
+                if (okW && okH && w > 0 && h > 0) {
+                    m_baseWidth = w;
+                    m_baseHeight = h;
+                }
+            }
+        }
+    }
     m_aspectRatio = std::make_unique<AspectRatioWindow>(m_baseWidth, m_baseHeight);
     m_simulatedActive = true;
 
@@ -463,7 +486,11 @@ void AndroidCanvas::setBaseResolution(int baseWidth, int baseHeight)
     if (m_aspectRatio) {
         m_aspectRatio->setTargetResolution(m_baseWidth, m_baseHeight);
     }
+    if (m_compositor) {
+        m_compositor->setResolution(m_baseWidth, m_baseHeight);
+    }
     updateCanvasGeometry();
+    update();
 }
 
 void AndroidCanvas::updateCanvasGeometry()
@@ -513,8 +540,9 @@ void AndroidCanvas::initializeGL()
 
 void AndroidCanvas::paintGL()
 {
-    int w = width();
-    int h = height();
+    const qreal dpr = devicePixelRatioF();
+    int w = qRound(width() * dpr);
+    int h = qRound(height() * dpr);
     if (w <= 0 || h <= 0) return;
 
     glClearColor(0.05f, 0.05f, 0.07f, 1.0f);
@@ -523,9 +551,11 @@ void AndroidCanvas::paintGL()
     ViewportRect vp;
     if (m_aspectRatio) {
         vp = m_aspectRatio->computeViewport(w, h);
-        m_viewportRect = QRect(vp.x, vp.y, vp.width, vp.height);
+        ViewportRect logicalVp = m_aspectRatio->computeViewport(width(), height());
+        m_viewportRect = QRect(logicalVp.x, logicalVp.y, logicalVp.width, logicalVp.height);
     } else {
         vp = ViewportRect{0, 0, w, h};
+        m_viewportRect = QRect(0, 0, width(), height());
     }
 
     if (!m_surfaceRenderer) return;
@@ -544,7 +574,8 @@ void AndroidCanvas::paintGL()
         if (m_aspectRatio) {
             m_aspectRatio->setTargetResolution(m_baseWidth, m_baseHeight);
             vp = m_aspectRatio->computeViewport(w, h);
-            m_viewportRect = QRect(vp.x, vp.y, vp.width, vp.height);
+            ViewportRect logicalVp = m_aspectRatio->computeViewport(width(), height());
+            m_viewportRect = QRect(logicalVp.x, logicalVp.y, logicalVp.width, logicalVp.height);
         }
     }
 

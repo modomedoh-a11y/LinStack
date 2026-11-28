@@ -1,6 +1,7 @@
 import logging
 import tools.helpers.props
 import tools.helpers.ipc
+import tools.interfaces
 import dbus
 
 def get(args):
@@ -30,7 +31,13 @@ def set(args):
         if session["state"] == "FROZEN":
             cm.Unfreeze()
 
-        tools.helpers.props.set(args, args.key, args.value)
+        if args.key in ("ro.sf.lcd_density", "persist.linstack.lcd_density", "persist.waydroid.lcd_density"):
+            tools.helpers.props.set(args, "persist.linstack.lcd_density", args.value)
+            platformService = tools.interfaces.IPlatform.get_service(args)
+            if platformService:
+                platformService.settingsPutString(0, "display_density_forced", str(args.value))
+        else:
+            tools.helpers.props.set(args, args.key, args.value)
 
         if session["state"] == "FROZEN":
             cm.Freeze()
