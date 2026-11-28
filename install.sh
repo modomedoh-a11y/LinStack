@@ -128,10 +128,19 @@ sed "s|/usr/bin/linstack|$CORE_DIR/linstack.py|g" "$CORE_DIR/dbus/id.linstack.Co
 
 systemctl daemon-reload
 systemctl reload dbus.service 2>/dev/null || true
+cat > /etc/udev/rules.d/99-linstack.rules << 'UDEV_EOF'
+KERNEL=="binder*", MODE="0666"
+SUBSYSTEM=="binder", MODE="0666"
+KERNEL=="mice", SUBSYSTEM=="input", MODE="0666"
+UDEV_EOF
+udevadm control --reload-rules 2>/dev/null || true
+udevadm trigger 2>/dev/null || true
 systemctl enable linstack-container.service 2>/dev/null || true
 if [ -f "/var/lib/linstack/linstack.cfg" ]; then
-    echo "Starting linstack-container.service..."
-    systemctl start linstack-container.service 2>/dev/null || true
+    if ! systemctl is-active --quiet linstack-container.service; then
+        echo "Starting linstack-container.service..."
+        systemctl start linstack-container.service 2>/dev/null || true
+    fi
 else
     echo "Notice: Container is not yet initialized (/var/lib/linstack/linstack.cfg not found)."
     echo "The container service will start automatically after first-time initialization via 'LinStack' or 'sudo linstack init'."
