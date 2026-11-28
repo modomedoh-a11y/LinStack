@@ -1,5 +1,5 @@
 Source: linstack
-Maintainer: Erfan Abdi <erfangplus@gmail.com>
+Maintainer: Muhammad (modomedoh-a11y) <https://github.com/modomedoh-a11y>
 Section: misc
 Priority: optional
 Build-Depends: debhelper (>= 10),
@@ -7,8 +7,8 @@ Build-Depends: debhelper (>= 10),
                python3,
                dh-apparmor
 Standards-Version: 4.5.0.3
-Vcs-Browser: https://github.com/linstack/linstack
-Vcs-Git: https://github.com/linstack/linstack.git
+Vcs-Browser: https://github.com/modomedoh-a11y/LinStack
+Vcs-Git: https://github.com/modomedoh-a11y/LinStack.git
 
 Package: linstack
 Architecture: all
@@ -22,8 +22,8 @@ Depends: ${misc:Depends},
          dbus,
          polkitd | policykit-1,
          pipewire-pulse | pulseaudio,
-	 iptables
+         iptables
 Recommends: ca-certificates,
-Description: Android™ application support
- linstack allows running a separate Android™ environment
- confined to a LXC container.
+Description: High-Performance Linux-Native Android Gaming Environment
+ LinStack allows running a full Android environment natively on Linux
+ with embedded wlroots Wayland composition and low-latency keymapping.

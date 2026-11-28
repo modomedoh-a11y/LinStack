@@ -154,7 +154,7 @@ def main():
             logging.getLogger().setLevel(logging.DEBUG)
 
         logging.info("ERROR: " + str(e))
-        logging.info("See also: <https://github.com/linstack>")
+        logging.info("See also: <https://github.com/modomedoh-a11y/LinStack/issues/linstack>")
         logging.debug(traceback.format_exc())
 
         if args and args.details_to_stdout:

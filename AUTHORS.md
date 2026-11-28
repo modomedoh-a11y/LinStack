@@ -1,7 +1,7 @@
 # Authors & Maintainers
 
 ## Founder & Lead Developer
-- **Muhammad** ([@modomedoh-a11y](https://github.com))
+- **Muhammad** ([@modomedoh-a11y](https://github.com/modomedoh-a11y))
   - Architecture & C++20/Qt6 Desktop Client (`LinStack`)
   - Embedded `wlroots` Wayland Compositor & Zero-Copy DMA-BUF Renderer (`wlroots_engine`)
   - Low-Latency `uinput` / Wayland Keymapping & Aim Lock Engine

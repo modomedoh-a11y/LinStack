@@ -418,6 +418,19 @@ LIMITATION OF LIABILITY & USER RESPONSIBILITY
   features such as device property spoofing, input mapping, or optional
   third-party extensions located in LinStack_Scripts.
 
+--- FILE: ./CITATION.cff ---
+cff-version: 1.2.0
+message: "If you use or reference LinStack in your project, please cite it as below."
+title: "LinStack: High-Performance Linux-Native Android Gaming Environment"
+version: 1.0.0
+date-released: 2026-11-28
+url: "httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack"
+repository-code: "httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack"
+license: GPL-3.0
+authors:
+  - alias: "modomedoh-a11y"
+    given-names: "Muhammad"
+
 --- FILE: ./structure.sh ---
 tree -a -I ".git|build|__pycache__|venv|*.img|*.zip" > folder_structure.txt
 
@@ -712,6 +725,19 @@ To cleanly remove the LinStack system service, desktop shortcuts, and binary sym
 
 This project is licensed under the terms of the GNU General Public License v3.0 (GPL-3.0). See [LICENSE](LICENSE) for details.
 
+--- FILE: ./AUTHORS.md ---
+# Authors & Maintainers
+
+## Founder & Lead Developer
+- **Muhammad** ([@modomedoh-a11y](https://github.com/modomedoh-a11y))
+  - Architecture & C++20/Qt6 Desktop Client (`LinStack`)
+  - Embedded `wlroots` Wayland Compositor & Zero-Copy DMA-BUF Renderer (`wlroots_engine`)
+  - Low-Latency `uinput` / Wayland Keymapping & Aim Lock Engine
+  - Container Integration, Self-Healing Diagnostics & Automation (`LinStack_core`)
+
+## Upstream Acknowledgments
+- Built upon container concepts from the Waydroid Project and helper extensions from `waydroid_script`. See [NOTICE](NOTICE) for full third-party copyright notices.
+
 --- FILE: ./rebrand.py ---
 import os
 
@@ -971,6 +997,16 @@ target_link_libraries(linstack_wlroots_compositor PRIVATE
 )
 
 --- FILE: ./wlroots_engine/include/wlroots_compat.h ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #ifndef WLROOTS_COMPAT_H
 #define WLROOTS_COMPAT_H
 
@@ -1022,6 +1058,16 @@ target_link_libraries(linstack_wlroots_compositor PRIVATE
 #endif // WLROOTS_COMPAT_H
 
 --- FILE: ./wlroots_engine/include/InputMapper.h ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #ifndef INPUT_MAPPER_H
 #define INPUT_MAPPER_H
 
@@ -1274,6 +1320,16 @@ private:
 #endif // INPUT_MAPPER_H
 
 --- FILE: ./wlroots_engine/include/AspectRatioWindow.h ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #ifndef ASPECT_RATIO_WINDOW_H
 #define ASPECT_RATIO_WINDOW_H
 
@@ -1312,6 +1368,16 @@ private:
 #endif // ASPECT_RATIO_WINDOW_H
 
 --- FILE: ./wlroots_engine/include/EmbeddedCompositor.h ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #ifndef EMBEDDED_COMPOSITOR_H
 #define EMBEDDED_COMPOSITOR_H
 
@@ -1467,6 +1533,16 @@ private:
 #endif // EMBEDDED_COMPOSITOR_H
 
 --- FILE: ./wlroots_engine/include/WaylandSurfaceRenderer.h ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #ifndef WAYLAND_SURFACE_RENDERER_H
 #define WAYLAND_SURFACE_RENDERER_H
 
@@ -1596,6 +1672,16 @@ private:
 #endif // WAYLAND_SURFACE_RENDERER_H
 
 --- FILE: ./wlroots_engine/include/wlr_c_bridge.h ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #ifndef WLR_C_BRIDGE_H
 #define WLR_C_BRIDGE_H
 
@@ -1838,6 +1924,16 @@ void                     wlr_bridge_xdg_toplevel_record_destroy(struct wlr_bridg
 #endif /* WLR_C_BRIDGE_H */
 
 --- FILE: ./wlroots_engine/src/WaylandSurfaceRenderer.cpp ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #include "WaylandSurfaceRenderer.h"
 
 #include <iostream>
@@ -2237,6 +2333,16 @@ void WaylandSurfaceRenderer::clearLetterboxBars(const ViewportRect &destRect,
 }
 
 --- FILE: ./wlroots_engine/src/EmbeddedCompositor.cpp ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #include "EmbeddedCompositor.h"
 
 #include <iostream>
@@ -2778,6 +2884,16 @@ void EmbeddedCompositor::handleSurfaceCommit(struct wlr_surface *surface) {
 }
 
 --- FILE: ./wlroots_engine/src/InputMapper.cpp ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #include "InputMapper.h"
 #include <iostream>
 #include <chrono>
@@ -3760,6 +3876,16 @@ bool InputMapper::handleMouseMove(int winX, int winY, float deltaX, float deltaY
 }
 
 --- FILE: ./wlroots_engine/src/main.cpp ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #include "EmbeddedCompositor.h"
 #include "WaylandSurfaceRenderer.h"
 #include "InputMapper.h"
@@ -3890,6 +4016,16 @@ int main(int argc, char *argv[]) {
 }
 
 --- FILE: ./wlroots_engine/src/AspectRatioWindow.cpp ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #include "AspectRatioWindow.h"
 #include <algorithm>
 #include <cmath>
@@ -3940,6 +4076,16 @@ void AspectRatioWindow::snapSizeToAspectRatio(int &inOutWidth, int &inOutHeight,
 }
 
 --- FILE: ./wlroots_engine/src/wlr_c_bridge.c ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #define _POSIX_C_SOURCE 200809L
 #include "wlr_c_bridge.h"
 #include "wlroots_compat.h"
@@ -5394,108 +5540,6 @@ install_apparmor:
 		apparmor_parser -r -T -W "$(INSTALL_APPARMOR_DIR)/android_app"; \
 		apparmor_parser -r -T -W "$(INSTALL_APPARMOR_DIR)/lxc/lxc-linstack"; \
 	fi
-
---- FILE: ./LinStack/LinStack_core/rebrand.py ---
-import os
-
-# Strict character-sequence replacement dictionary
-REPLACEMENTS = {
-    "id.waydro": "id.linstack",
-    "id.Waydro": "id.Linstack",
-    "WayDroid": "LinStack",
-    "waydroid": "linstack",
-    "Waydroid": "LinStack",
-    "WAYDROID": "LINSTACK"
-}
-
-def replace_raw_text(file_path):
-    """Direct raw substring replacement inside file"""
-    try:
-        with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
-            content = f.read()
-
-        modified = False
-        for old, new in REPLACEMENTS.items():
-            if old in content:
-                content = content.replace(old, new)
-                modified = True
-
-        if modified:
-            with open(file_path, 'w', encoding='utf-8', errors='ignore') as f:
-                f.write(content)
-            print(f"[Modified content] -> {os.path.basename(file_path)}")
-    except Exception as e:
-        print(f"Error reading {os.path.basename(file_path)}: {e}")
-
-def run_rebrand_here():
-    # Automatically get current directory where the script resides
-    current_directory = os.path.dirname(os.path.abspath(__file__))
-    print(f"🔄 Running automatic rebrand inside directory: {current_directory}\n")
-
-    for root, dirs, files in os.walk(current_directory, topdown=False):
-        # Skip modifying the script itself while running
-        if "rebrand.py" in files:
-            files.remove("rebrand.py")
-
-        # 1. Replace strings inside file contents
-        for file in files:
-            file_path = os.path.join(root, file)
-            replace_raw_text(file_path)
-
-        # 2. Rename files matching target strings
-        for file in files:
-            new_file_name = file
-            for old, new in REPLACEMENTS.items():
-                new_file_name = new_file_name.replace(old, new)
-
-            if new_file_name != file:
-                old_path = os.path.join(root, file)
-                new_path = os.path.join(root, new_file_name)
-                os.rename(old_path, new_path)
-                print(f"[Renamed file]: {file} -> {new_file_name}")
-
-        # 3. Rename directories matching target strings
-        for d in dirs:
-            new_dir_name = d
-            for old, new in REPLACEMENTS.items():
-                new_dir_name = new_dir_name.replace(old, new)
-
-            if new_dir_name != d:
-                old_path = os.path.join(root, d)
-                new_path = os.path.join(root, new_dir_name)
-                os.rename(old_path, new_path)
-                print(f"[Renamed directory]: {d} -> {new_dir_name}")
-
-if __name__ == "__main__":
-    run_rebrand_here()
-    print("\nSuccessfully rebranded current directory and all contents!")
-
---- FILE: ./LinStack/LinStack_core/.abstruse.yml ---
-image: mrcyjanek/linstack:ubuntu-devel
-matrix:
- - env: DISTRO=ubuntu-devel
-   image: mrcyjanek/linstack:ubuntu-devel
- - env: DISTRO=sid
-   image: mrcyjanek/linstack:sid
- - env: DISTRO=bookworm
-   image: mrcyjanek/linstack:bookworm
- - env: DISTRO=bullseye
-   image: mrcyjanek/linstack:bullseye
- - env: DISTRO=lunar
-   image: mrcyjanek/linstack:lunar
- - env: DISTRO=jammy
-   image: mrcyjanek/linstack:jammy
- - env: DISTRO=focal
-   image: mrcyjanek/linstack:focal
- - env: DISTRO=mantic
-   image: mrcyjanek/linstack:mantic
-script:
- - apt update
- - build_changelog
- - mk-build-deps -ir -t "apt-get -o Debug::pkgProblemResolver=yes -y --no-install-recommends"
- - debuild -b -uc -us
- - mkdir -p /apt/$DISTRO/ || true
- - mv ../*.deb /apt/$DISTRO/
 
 --- FILE: ./LinStack/LinStack_core/data/linstack.directory ---
 [Desktop Entry]
@@ -7404,7 +7448,7 @@ Exec=LinStack
 
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-only</project_license>
-  <developer_name>LinStack</developer_name>
+  <developer_name>Muhammad (modomedoh-a11y)</developer_name>
 
   <url type="homepage">https://github.com/modomedoh-a11y/LinStack</url>
   <url type="bugtracker">https://github.com/modomedoh-a11y/LinStack/issues</url>
@@ -7439,6 +7483,7 @@ Exec=LinStack
 
   <!-- Update to latest release information -->
   <releases>
+    <release version="1.0.0" date="2026-11-28"/>
     <release version="1.4.1" date="2023-04-24"/>
     <release version="1.4.0" date="2023-02-08"/>
     <release version="1.3.4" date="2022-12-14"/>
@@ -8544,7 +8589,7 @@ override_dh_auto_install:
 
 --- FILE: ./LinStack/LinStack_core/debian/control ---
 Source: linstack
-Maintainer: Erfan Abdi <erfangplus@gmail.com>
+Maintainer: Muhammad (modomedoh-a11y) <https://github.com/modomedoh-a11y>
 Section: misc
 Priority: optional
 Build-Depends: debhelper (>= 10),
@@ -8552,8 +8597,8 @@ Build-Depends: debhelper (>= 10),
                python3,
                dh-apparmor
 Standards-Version: 4.5.0.3
-Vcs-Browser: https://github.com/linstack/linstack
-Vcs-Git: https://github.com/linstack/linstack.git
+Vcs-Browser: https://github.com/modomedoh-a11y/LinStack
+Vcs-Git: https://github.com/modomedoh-a11y/LinStack.git
 
 Package: linstack
 Architecture: all
@@ -8567,23 +8612,25 @@ Depends: ${misc:Depends},
          dbus,
          polkitd | policykit-1,
          pipewire-pulse | pulseaudio,
-	 iptables
+         iptables
 Recommends: ca-certificates,
-Description: Android™ application support
- linstack allows running a separate Android™ environment
- confined to a LXC container.
+Description: High-Performance Linux-Native Android Gaming Environment
+ LinStack allows running a full Android environment natively on Linux
+ with embedded wlroots Wayland composition and low-latency keymapping.
 
 --- FILE: ./LinStack/LinStack_core/debian/copyright ---
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: linstack
-Source: https://github.com/linstack/linstack
+Source: https://github.com/modomedoh-a11y/LinStack
 
 Files: *
-Copyright: 2021 Erfan Abdi <erfangplus@gmail.com>
+Copyright: 2026 Muhammad (modomedoh-a11y) <https://github.com/modomedoh-a11y>
+           2021-2026 Erfan Abdi, Oliver Smith, Alessandro Astone (Waydroid Project)
 License: GPL-3+
 
 Files: debian/*
-Copyright: 2021 Erfan Abdi <erfangplus@gmail.com>
+Copyright: 2026 Muhammad (modomedoh-a11y) <modomedoh@gmail.com>
+           2021 Erfan Abdi <erfangplus@gmail.com>
 License: BSD-3-clause
 
 License: GPL-3+
@@ -8622,6 +8669,7 @@ License: BSD-3-clause
  ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
  (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
  SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
 --- FILE: ./LinStack/LinStack_core/debian/compat ---
 13
 
@@ -8785,7 +8833,7 @@ def main():
             logging.getLogger().setLevel(logging.DEBUG)
 
         logging.info("ERROR: " + str(e))
-        logging.info("See also: <https://github.com/linstack>")
+        logging.info("See also: <https://github.com/modomedoh-a11y/LinStack/issues/linstack>")
         logging.debug(traceback.format_exc())
 
         if args and args.details_to_stdout:
@@ -12748,7 +12796,7 @@ from tools.config.save import save
 #
 # Exported variables (internal configuration)
 #
-version = "1.6.3"
+version = "1.0.0 (LinStack by modomedoh-a11y)"
 tools_src = os.path.normpath(os.path.realpath(__file__) + "/../../..")
 
 # Keys saved in the config file (mostly what we ask in 'linstack init')
@@ -17581,6 +17629,16 @@ ExecStart=/usr/bin/linstack container start
 WantedBy=multi-user.target
 
 --- FILE: ./LinStack/src/LinstackService.cpp ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #include "LinstackService.h"
 #include "PathResolver.h"
 #include "Logger.h"
@@ -18618,6 +18676,16 @@ void LinstackService::executeInstallProcess(const QString &apkPath)
 }
 
 --- FILE: ./LinStack/src/DiagnosticsEngine.cpp ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #include "DiagnosticsEngine.h"
 #include "Logger.h"
 #include "PathResolver.h"
@@ -19178,6 +19246,16 @@ HealthReport DiagnosticsEngine::runDiagnosticsSync()
 }
 
 --- FILE: ./LinStack/src/MainWindow.cpp ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #include "MainWindow.h"
 #include "TitleBar.h"
 #include "SideToolBar.h"
@@ -19963,6 +20041,10 @@ void MainWindow::handleHelp()
         "<li><b>Audio:</b> PipeWire low-latency native backend</li>"
         "<li><b>Display:</b> Hardware-accelerated OpenGL ES 3.2 / Vulkan</li>"
         "</ul>"
+        "<hr style='border-color:#1F2937;'>"
+        "<p style='color:#34D399;'><b>Developer &amp; Maintainer:</b> Muhammad (<a href='httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y' style='color:#00FF66;'>@modomedoh-a11y</a>)</p>"
+        "<p style='color:#9CA3AF; font-size:11px;'>Repository: <a href='httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y' style='color:#10B981;'>github.com/modomedoh-a11y/LinStack</a><br>"
+        "Copyright &copy; 2026 modomedoh-a11y. Licensed under GNU GPL v3.0.</p>"
     );
     msg.setStyleSheet(Theme::cyberEmeraldStyleSheet());
     msg.exec();
@@ -20306,6 +20388,16 @@ void MainWindow::closeEvent(QCloseEvent *event)
 }
 
 --- FILE: ./LinStack/src/InitializationDialog.h ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #ifndef INITIALIZATIONDIALOG_H
 #define INITIALIZATIONDIALOG_H
 
@@ -20366,6 +20458,16 @@ private:
 #endif // INITIALIZATIONDIALOG_H
 
 --- FILE: ./LinStack/src/AndroidCanvas.h ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #ifndef ANDROIDCANVAS_H
 #define ANDROIDCANVAS_H
 
@@ -20542,6 +20644,16 @@ private:
 #endif // ANDROIDCANVAS_H
 
 --- FILE: ./LinStack/src/KeymapperOverlay.cpp ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #include "KeymapperOverlay.h"
 #include "UInputTouchBridge.h"
 #include "Theme.h"
@@ -22634,6 +22746,16 @@ void KeymapperOverlay::paintEvent(QPaintEvent *event)
 }
 
 --- FILE: ./LinStack/src/SettingsDialog.cpp ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #include "SettingsDialog.h"
 #include "Theme.h"
 #include "Logger.h"
@@ -23511,6 +23633,16 @@ void SettingsDialog::paintEvent(QPaintEvent *event)
 }
 
 --- FILE: ./LinStack/src/SideToolBar.h ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #ifndef SIDETOOLBAR_H
 #define SIDETOOLBAR_H
 
@@ -23582,6 +23714,16 @@ private:
 #endif // SIDETOOLBAR_H
 
 --- FILE: ./LinStack/src/AndroidCanvas.cpp ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #include <QDir>
 #include <QSettings>
 #include <QTextStream>
@@ -24964,6 +25106,16 @@ void AndroidCanvas::addInstalledApp(const AndroidAppEntry &app)
 }
 
 --- FILE: ./LinStack/src/UInputTouchBridge.cpp ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #include "UInputTouchBridge.h"
 
 #include <libevdev/libevdev.h>
@@ -25183,6 +25335,16 @@ void UInputTouchBridge::sync()
 }
 
 --- FILE: ./LinStack/src/InputTranslator.h ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #ifndef INPUTTRANSLATOR_H
 #define INPUTTRANSLATOR_H
 
@@ -25353,6 +25515,16 @@ private:
 #endif // INPUTTRANSLATOR_H
 
 --- FILE: ./LinStack/src/KeymapperOverlay.h ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #ifndef KEYMAPPEROVERLAY_H
 #define KEYMAPPEROVERLAY_H
 
@@ -25526,6 +25698,16 @@ private:
 #endif // KEYMAPPEROVERLAY_H
 
 --- FILE: ./LinStack/src/PathResolver.cpp ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #include "PathResolver.h"
 #include <QCoreApplication>
 #include <QDir>
@@ -25809,6 +25991,16 @@ QString PathResolver::userStateDir()
 }
 
 --- FILE: ./LinStack/src/ScriptEngine.cpp ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #include "ScriptEngine.h"
 #include "UInputTouchBridge.h"
 
@@ -26172,6 +26364,16 @@ bool ScriptEngine::triggerHotkey(int qtKey)
 }
 
 --- FILE: ./LinStack/src/ScriptEngine.h ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #ifndef SCRIPTENGINE_H
 #define SCRIPTENGINE_H
 
@@ -26304,61 +26506,17 @@ private:
 
 #endif // SCRIPTENGINE_H
 
---- FILE: ./LinStack/src/LinStackCompositor.h ---
-#ifndef LINSTACKCOMPOSITOR_H
-#define LINSTACKCOMPOSITOR_H
-
-#include <QtWaylandCompositor/QWaylandCompositor>
-#include <QtWaylandCompositor/QWaylandQuickOutput>
-#include <QtWaylandCompositor/QWaylandXdgShell>
-#include <QtWaylandCompositor/QWaylandXdgDecorationManagerV1>
-#include <QtWaylandCompositor/QWaylandSurface>
-#include <QQuickWindow>
-#include <QSize>
-
-/**
- * @brief High-performance embedded Wayland Compositor (Qt6::WaylandCompositor).
- * Listens on private socket 'linstack-wayland-0' in XDG_RUNTIME_DIR and binds incoming
- * Waydroid/Android XDG toplevel surfaces directly into the LinStack viewport.
- */
-class LinStackCompositor : public QWaylandCompositor
-{
-    Q_OBJECT
-
-public:
-    explicit LinStackCompositor(QQuickWindow *renderWindow, QObject *parent = nullptr);
-    ~LinStackCompositor() override;
-
-    void create() override;
-
-    void setOutputSize(const QSize &size);
-    QSize outputSize() const { return m_outputSize; }
-
-    QWaylandQuickOutput *quickOutput() const { return m_quickOutput; }
-    QWaylandXdgShell *xdgShell() const { return m_xdgShell; }
-    QString socketNameString() const { return m_socketName; }
-
-signals:
-    void surfaceMapped(QWaylandSurface *surface);
-    void toplevelMapped(QWaylandXdgToplevel *toplevel, QWaylandSurface *surface);
-    void surfaceUnmapped(QWaylandSurface *surface);
-
-private slots:
-    void onSurfaceCreated(QWaylandSurface *surface);
-    void onToplevelCreated(QWaylandXdgToplevel *toplevel, QWaylandXdgSurface *xdgSurface);
-
-private:
-    QQuickWindow *m_renderWindow = nullptr;
-    QWaylandQuickOutput *m_quickOutput = nullptr;
-    QWaylandXdgShell *m_xdgShell = nullptr;
-    QWaylandXdgDecorationManagerV1 *m_decorationManager = nullptr;
-    QSize m_outputSize{1920, 1080};
-    QString m_socketName{"wayland-linstack-0"};
-};
-
-#endif // LINSTACKCOMPOSITOR_H
-
 --- FILE: ./LinStack/src/SelfHealingManager.h ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #ifndef SELFHEALINGMANAGER_H
 #define SELFHEALINGMANAGER_H
 
@@ -26491,6 +26649,16 @@ private:
 #endif // SELFHEALINGMANAGER_H
 
 --- FILE: ./LinStack/src/TitleBar.cpp ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #include "TitleBar.h"
 #include "Theme.h"
 #include "AndroidCanvas.h"
@@ -26775,6 +26943,16 @@ void TitleBar::mouseDoubleClickEvent(QMouseEvent *event)
 }
 
 --- FILE: ./LinStack/src/DiagnosticsEngine.h ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #ifndef DIAGNOSTICSENGINE_H
 #define DIAGNOSTICSENGINE_H
 
@@ -26876,6 +27054,16 @@ private:
 #endif // DIAGNOSTICSENGINE_H
 
 --- FILE: ./LinStack/src/TitleBar.h ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #ifndef TITLEBAR_H
 #define TITLEBAR_H
 
@@ -26936,6 +27124,16 @@ private:
 #endif // TITLEBAR_H
 
 --- FILE: ./LinStack/src/Theme.cpp ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #include "Theme.h"
 
 #include <QPainter>
@@ -27758,6 +27956,16 @@ QString cyberEmeraldStyleSheet()
 } // namespace Theme
 
 --- FILE: ./LinStack/src/main.cpp ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #include <QApplication>
 #include <QStyleFactory>
 #include <QPalette>
@@ -27781,7 +27989,7 @@ int main(int argc, char *argv[])
 {
     // Install centralized thread-safe logger and Qt message handler
     Logger::installQtMessageHandler();
-    LOG_INFO("Core", "=== LinStack 1.0 (Cyber Emerald Edition) initializing ===");
+    LOG_INFO("Core", "=== LinStack 1.0 (Cyber Emerald Edition) | Copyright (C) 2026 Muhammad (modomedoh-a11y) ===");
 
     // Configure hardware integration for both X11 (xcb_egl) and Wayland
     qputenv("QSG_RHI_BACKEND", "opengl");
@@ -28032,6 +28240,16 @@ int main(int argc, char *argv[])
 }
 
 --- FILE: ./LinStack/src/SelfHealingManager.cpp ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #include "SelfHealingManager.h"
 #include "Logger.h"
 #include "Theme.h"
@@ -28833,6 +29051,16 @@ void RecoveryDialog::setStatus(const QString &status, bool inProgress)
 }
 
 --- FILE: ./LinStack/src/InputTranslator.cpp ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #include "InputTranslator.h"
 #include "UInputTouchBridge.h"
 #include "ScriptEngine.h"
@@ -29449,6 +29677,16 @@ void InputTranslator::processEdgeScroll()
 }
 
 --- FILE: ./LinStack/src/Logger.cpp ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #include "Logger.h"
 #include "PathResolver.h"
 
@@ -29680,6 +29918,16 @@ void Logger::installQtMessageHandler()
 }
 
 --- FILE: ./LinStack/src/SideToolBar.cpp ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #include "SideToolBar.h"
 #include "Theme.h"
 
@@ -29878,6 +30126,16 @@ void SideToolBar::paintEvent(QPaintEvent *event)
 }
 
 --- FILE: ./LinStack/src/UInputTouchBridge.h ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #ifndef UINPUTTOUCHBRIDGE_H
 #define UINPUTTOUCHBRIDGE_H
 
@@ -29948,6 +30206,16 @@ private:
 #endif // UINPUTTOUCHBRIDGE_H
 
 --- FILE: ./LinStack/src/MainWindow.h ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #ifndef MAINWINDOW_H
 #define MAINWINDOW_H
 
@@ -30030,6 +30298,16 @@ private:
 #endif // MAINWINDOW_H
 
 --- FILE: ./LinStack/src/Logger.h ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #ifndef LOGGER_H
 #define LOGGER_H
 
@@ -30114,6 +30392,16 @@ private:
 #endif // LOGGER_H
 
 --- FILE: ./LinStack/src/LinstackService.h ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #ifndef LINSTACKSERVICE_H
 #define LINSTACKSERVICE_H
 
@@ -30339,6 +30627,16 @@ private:
 #endif // LINSTACKSERVICE_H
 
 --- FILE: ./LinStack/src/SettingsDialog.h ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #ifndef SETTINGSDIALOG_H
 #define SETTINGSDIALOG_H
 
@@ -30449,6 +30747,16 @@ private:
 #endif // SETTINGSDIALOG_H
 
 --- FILE: ./LinStack/src/PathResolver.h ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #ifndef PATHRESOLVER_H
 #define PATHRESOLVER_H
 
@@ -30504,6 +30812,16 @@ public:
 #endif // PATHRESOLVER_H
 
 --- FILE: ./LinStack/src/InitializationDialog.cpp ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #include "InitializationDialog.h"
 #include "Theme.h"
 #include "PathResolver.h"
@@ -30911,106 +31229,17 @@ void InitializationDialog::paintEvent(QPaintEvent *event)
     p.drawRect(0, 0, width(), 2);
 }
 
---- FILE: ./LinStack/src/LinStackCompositor.cpp ---
-#include "LinStackCompositor.h"
-#include "Logger.h"
-
-#include <QStandardPaths>
-#include <QFile>
-#include <QDir>
-
-LinStackCompositor::LinStackCompositor(QQuickWindow *renderWindow, QObject *parent)
-    : QWaylandCompositor(parent)
-    , m_renderWindow(renderWindow)
-{
-}
-
-LinStackCompositor::~LinStackCompositor()
-{
-    QString runtimeDir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
-    if (runtimeDir.isEmpty()) runtimeDir = "/tmp";
-    QFile::remove(runtimeDir + "/" + m_socketName);
-    QFile::remove(runtimeDir + "/" + m_socketName + ".lock");
-}
-
-void LinStackCompositor::create()
-{
-    QString runtimeDir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
-    if (runtimeDir.isEmpty()) runtimeDir = "/tmp";
-
-    setSocketName(m_socketName.toUtf8());
-
-    // Clean up any stale socket or lock files before creating
-    QFile::remove(runtimeDir + "/" + m_socketName);
-    QFile::remove(runtimeDir + "/" + m_socketName + ".lock");
-
-    // Initialize quick output attached to the render window
-    if (m_renderWindow) {
-        m_quickOutput = new QWaylandQuickOutput(this, m_renderWindow);
-        m_quickOutput->setPhysicalSize(m_outputSize);
-    }
-
-    // Initialize XDG Shell extension
-    m_xdgShell = new QWaylandXdgShell(this);
-    m_xdgShell->initialize();
-    connect(m_xdgShell, &QWaylandXdgShell::toplevelCreated,
-            this, &LinStackCompositor::onToplevelCreated);
-
-    // Prefer server-side decoration so Android/Waydroid renders borderless
-    m_decorationManager = new QWaylandXdgDecorationManagerV1();
-    m_decorationManager->setExtensionContainer(this);
-    m_decorationManager->initialize();
-    m_decorationManager->setPreferredMode(QWaylandXdgToplevel::ServerSideDecoration);
-
-    connect(this, &QWaylandCompositor::surfaceCreated,
-            this, &LinStackCompositor::onSurfaceCreated);
-
-    QWaylandCompositor::create();
-
-    LOG_INFO("WaylandCompositor", QString("LinStack Wayland Compositor running on socket: %1/%2")
-                                      .arg(runtimeDir, m_socketName));
-}
-
-void LinStackCompositor::setOutputSize(const QSize &size)
-{
-    if (size.isValid()) {
-        m_outputSize = size;
-        if (m_quickOutput) {
-            m_quickOutput->setPhysicalSize(m_outputSize);
-        }
-    }
-}
-
-void LinStackCompositor::onToplevelCreated(QWaylandXdgToplevel *toplevel, QWaylandXdgSurface *xdgSurface)
-{
-    if (!toplevel || !xdgSurface) return;
-
-    LOG_INFO("WaylandCompositor", QString("Bound Wayland XDG Toplevel: title='%1' appId='%2'")
-                                      .arg(toplevel->title(), toplevel->appId()));
-
-    // Configure client to match viewport geometry in activated state
-    toplevel->sendConfigure(m_outputSize, QList<QWaylandXdgToplevel::State>{QWaylandXdgToplevel::ActivatedState});
-
-    QWaylandSurface *surface = xdgSurface->surface();
-    connect(toplevel, &QObject::destroyed, this, [this, surface]() {
-        if (surface) {
-            emit surfaceUnmapped(surface);
-        }
-    });
-
-    emit toplevelMapped(toplevel, surface);
-}
-
-void LinStackCompositor::onSurfaceCreated(QWaylandSurface *surface)
-{
-    if (!surface) return;
-
-    connect(surface, &QWaylandSurface::surfaceDestroyed, this, [this, surface]() {
-        emit surfaceUnmapped(surface);
-    });
-}
-
 --- FILE: ./LinStack/src/Theme.h ---
+/*
+ * LinStack - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
 #ifndef THEME_H
 #define THEME_H
 

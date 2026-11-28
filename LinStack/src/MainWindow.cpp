@@ -1,6 +1,6 @@
 /*
  * LinStack - Native Android Gaming Environment for Linux
- * Copyright (C) 2026 Muhammad (modomedoh-a11y) <https://github.com>
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -794,8 +794,8 @@ void MainWindow::handleHelp()
         "<li><b>Display:</b> Hardware-accelerated OpenGL ES 3.2 / Vulkan</li>"
         "</ul>"
         "<hr style='border-color:#1F2937;'>"
-        "<p style='color:#34D399;'><b>Developer &amp; Maintainer:</b> Muhammad (<a href='https://github.com' style='color:#00FF66;'>@modomedoh-a11y</a>)</p>"
-        "<p style='color:#9CA3AF; font-size:11px;'>Repository: <a href='https://github.com' style='color:#10B981;'>://github.com</a><br>"
+        "<p style='color:#34D399;'><b>Developer &amp; Maintainer:</b> Muhammad (<a href='httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y' style='color:#00FF66;'>@modomedoh-a11y</a>)</p>"
+        "<p style='color:#9CA3AF; font-size:11px;'>Repository: <a href='httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y' style='color:#10B981;'>github.com/modomedoh-a11y/LinStack</a><br>"
         "Copyright &copy; 2026 modomedoh-a11y. Licensed under GNU GPL v3.0.</p>"
     );
     msg.setStyleSheet(Theme::cyberEmeraldStyleSheet());

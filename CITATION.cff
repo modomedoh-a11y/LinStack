@@ -3,8 +3,8 @@ message: "If you use or reference LinStack in your project, please cite it as be
 title: "LinStack: High-Performance Linux-Native Android Gaming Environment"
 version: 1.0.0
 date-released: 2026-11-28
-url: "https://github.com"
-repository-code: "https://github.com"
+url: "httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack"
+repository-code: "httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack"
 license: GPL-3.0
 authors:
   - alias: "modomedoh-a11y"
