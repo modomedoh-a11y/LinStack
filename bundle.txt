@@ -11722,6 +11722,7 @@ def stop_container(quit_session):
 import logging
 import tools.helpers.props
 import tools.helpers.ipc
+import tools.interfaces
 import dbus
 
 def get(args):
@@ -11751,7 +11752,13 @@ def set(args):
         if session["state"] == "FROZEN":
             cm.Unfreeze()
 
-        tools.helpers.props.set(args, args.key, args.value)
+        if args.key in ("ro.sf.lcd_density", "persist.linstack.lcd_density", "persist.waydroid.lcd_density"):
+            tools.helpers.props.set(args, "persist.linstack.lcd_density", args.value)
+            platformService = tools.interfaces.IPlatform.get_service(args)
+            if platformService:
+                platformService.settingsPutString(0, "display_density_forced", str(args.value))
+        else:
+            tools.helpers.props.set(args, args.key, args.value)
 
         if session["state"] == "FROZEN":
             cm.Freeze()
@@ -11817,10 +11824,10 @@ DBusException)argsr   sessionr	   s   &  @r
    
 --- FILE: ./LinStack/LinStack_core/tools/actions/__pycache__/prop.cpython-315.pyc ---
 R
-    3j                     4      ] PH s ] PHs] PHs] PHsQ sQ sP! )    c                 B      [         O                  O                  O                  2        [         O                  O                  O	                  2       oUO                  2       oUQ *          Q6X  c   UO
-                  2        [         O                  O                  O                  V O                  2      oU%       c   [        U2       UQ *          Q6X  c   UO                  2        P! P!  [        O                  [        1 c    [        O                    Q2        P! h 9 hstateFROZENzLinStack session is stopped)toolshelpersipcDBusSessionServiceDBusContainerService
+    Rk                     <      ] PH s ] PHs] PHs] PHs] PHsQ sQ sP! )    c                 B      [         O                  O                  O                  2        [         O                  O                  O	                  2       oUO                  2       oUQ *          Q6X  c   UO
+                  2        [         O                  O                  O                  V O                  2      oU%       c   [        U2       UQ *          Q6X  c   UO                  2        P! P!  [        O                  [        1 c    [        O                    Q2        P! h 9 h)stateFROZENLinStack session is stopped)toolshelpersipcDBusSessionServiceDBusContainerService
 GetSessionUnfreezepropsgetkeyprintFreezedbus
-DBusExceptionKeyErrorloggingerror)argscmsessionrets   &   D/home/muhammad/LinStack/LinStack/LinStack_core/tools/actions/prop.pyr   r      s    5
+DBusExceptionKeyErrorloggingerror)argscmsessionrets   &   D/home/muhammad/LinStack/LinStack/LinStack_core/tools/actions/prop.pyr   r      s    5
 
 
 ,,.
@@ -11831,11 +11838,11 @@ DBusExceptionKeyErrorloggingerror)argscmsessionrets   &   D/home/muhamm
 3
 5--/7x'KKMmm!!%%dHH5#J7x'IIK () 5
 
-345s   C"C) )1DDc                 2      [         O                  O                  O                  2        [         O                  O                  O	                  2       oUO                  2       oUQ *          Q6X  c   UO
-                  2        [         O                  O                  O                  V O                  U O                  2       UQ *          Q6X  c   UO                  2        P! P!  [        O                  [        1 c    [        O                    Q2        P! h 9 hr   )r   r   r	   r
+345s   C"C) )1DDc                 n      [         O                  O                  O                  2        [         O                  O                  O	                  2       oUO                  2       oUQ *          Q6X  c   UO
+                  2        U O                  Q7   c   [         O                  O                  O                  U QU O                  2       [         O                  O                  O                  U 2      oU%       c'   UO                  ] Q[        U O                  2      2       L>[         O                  O                  O                  V O                  U O                  2       UQ *          Q6X  c   UO!                  2        P! P!  ["        O$                  [&        1 c    [(        O*                   Q2        P! h 9 h)r   r   persist.linstack.lcd_densitydisplay_density_forcedr   )zro.sf.lcd_densityr   zpersist.waydroid.lcd_density)r   r   r	   r
    r   r   r
-   r   setr   valuer   r   r   r   r   r   )r   r   r   s   &  r   r   r      s    
-5
+   r   r   setvalue
+interfaces	IPlatformget_servicesettingsPutStringstrr   r   r   r   r   r   )r   r   r   platformServices   &   r   r    r       s&   5
 
 
 ,,.
@@ -11844,14 +11851,9 @@ DBusExceptionKeyErrorloggingerror)argscmsessionrets   &   D/home/muhamm
 
 3
 3
-5--/7x'KKM
+5--/7x'KKM88llMM##D*H$**U#..88DDTJO11!5MsSWS]S]_MM##D((DJJ?7x'IIK () 5
 
-
-hh
-
-;7x'IIK () 5
-
-345s   CC! !1DD)r   tools.helpers.propsr   tools.helpers.ipcr   r   r        r   <module>r$      s       5$5r#   
+345s   E8E? ?1F43F4)r   tools.helpers.propsr   tools.helpers.ipctools.interfacesr   r   r         r   <module>r-      s        5$5r,   
 --- FILE: ./LinStack/LinStack_core/tools/actions/__pycache__/app_manager.cpython-315.pyc ---
 R
     
@@ -19348,10 +19350,8 @@ int resolveConfiguredDpi() {
 void applyAndroidDpiProperties(int dpiVal) {
     QString dpiStr = QString::number(qBound(120, dpiVal, 640));
     qputenv("GRID_UNIT_PX", QByteArray::number(qMax(1, qRound(dpiVal / 20.0))));
-    PathResolver::startDetachedLinstack(QStringList() << "prop" << "set" << "ro.sf.lcd_density" << dpiStr);
     PathResolver::startDetachedLinstack(QStringList() << "prop" << "set" << "persist.linstack.lcd_density" << dpiStr);
     PathResolver::startDetachedLinstack(QStringList() << "prop" << "set" << "persist.waydroid.lcd_density" << dpiStr);
-    PathResolver::startDetachedLinstack(QStringList() << "shell" << "wm" << "density" << dpiStr);
 }
 } // namespace
 

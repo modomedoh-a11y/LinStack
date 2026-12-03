@@ -173,7 +173,7 @@ void InputMapper::tick(struct wlr_surface *surface) {
 
     // 0. Aim Lock Idle Reset: silently reset touch point to anchor after 450ms of mouse idle
     if (m_aimLockActive && !m_freeLookActive && m_activeAimCameraSlot >= 0 && m_lastAimMoveMs > 0) {
-        if (now - m_lastAimMoveMs >= 450) {
+        if (now - m_lastAimMoveMs >= 400) {
             wlr_bridge_seat_touch_notify_up(m_seat, now, m_activeAimCameraSlot);
             wlr_bridge_seat_touch_notify_frame(m_seat);
             releaseSlot(m_activeAimCameraSlot);
@@ -965,15 +965,6 @@ bool InputMapper::handleMouseMove(int winX, int winY, float deltaX, float deltaY
         m_accumAimX += pixelDx;
         m_accumAimY += pixelDy;
 
-        if (std::abs(m_accumAimX - startX) >= 10000.0 || std::abs(m_accumAimY - startY) >= 10000.0) {
-            wlr_bridge_seat_touch_notify_up(m_seat, now, m_activeAimCameraSlot);
-            wlr_bridge_seat_touch_notify_frame(m_seat);
-            releaseSlot(m_activeAimCameraSlot);
-            m_activeAimCameraSlot = -1;
-            m_accumAimX = 0.0f;
-            m_accumAimY = 0.0f;
-            return true;
-        }
 
         wlr_bridge_seat_touch_notify_motion(m_seat, now, m_activeAimCameraSlot, m_accumAimX, m_accumAimY);
         wlr_bridge_seat_touch_notify_frame(m_seat);
