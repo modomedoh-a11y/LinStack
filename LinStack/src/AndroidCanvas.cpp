@@ -46,7 +46,7 @@
 #include <QGuiApplication>
 #include <QScreen>
 #include <QWindow>
-#include <qpa/qplatformnativeinterface.h>
+#include <QtGui/qpa/qplatformwindow_p.h>
 extern "C" {
     #include <wayland-client.h>
     #include "pointer-constraints-unstable-v1-client-protocol.h"
@@ -794,6 +794,7 @@ void AndroidCanvas::initWaylandCompositor()
     }
 
     m_inputMapper = std::make_unique<InputMapper>(m_compositor->getSeat(), m_compositor->getRelativePointerManager());
+    m_inputMapper->setDensityDpi(QSettings("LinStack", "LinStack").value("display/dpi", 160).toInt());
     if (m_keymapperOverlay) {
         m_keymapperOverlay->setInputMapper(m_inputMapper.get());
     }
@@ -958,11 +959,13 @@ void AndroidCanvas::setAimMode(bool active, QPointF anchorNorm)
         if (m_keymapperOverlay) m_keymapperOverlay->setCursor(Qt::BlankCursor);
         QGuiApplication::setOverrideCursor(Qt::BlankCursor);
 
-        // 1. Lock host system pointer natively at Wayland protocol level
-        auto *pni = QGuiApplication::platformNativeInterface();
-        struct wl_surface *surf = (pni && window() && window()->windowHandle())
-        ? static_cast<struct wl_surface *>(pni->nativeResourceForWindow("surface", window()->windowHandle()))
-        : nullptr;
+        // 1. Lock host system pointer natively via Qt6 QWaylandWindow interface
+        struct wl_surface *surf = nullptr;
+        if (window() && window()->windowHandle()) {
+            if (auto *wlWin = window()->windowHandle()->nativeInterface<QNativeInterface::Private::QWaylandWindow>()) {
+                surf = wlWin->surface();
+            }
+        }
 
         if (wlApp) {
             if (surf && !m_wlLockedPointer) {
@@ -1001,14 +1004,29 @@ void AndroidCanvas::setAimMode(bool active, QPointF anchorNorm)
                         static const struct zwp_relative_pointer_v1_listener relListener = {
                             [](void *data, struct zwp_relative_pointer_v1 *, uint32_t, uint32_t,
                                wl_fixed_t dx, wl_fixed_t dy, wl_fixed_t dx_unaccel, wl_fixed_t dy_unaccel) {
+                                Q_UNUSED(dx); Q_UNUSED(dy);
                                 auto *self = static_cast<AndroidCanvas *>(data);
                                 if (!self->m_aimModeActive) return;
-                                float fx = static_cast<float>(wl_fixed_to_double(dx_unaccel));
-                                float fy = static_cast<float>(wl_fixed_to_double(dy_unaccel));
-                                struct wlr_surface *activeSurface = self->m_compositor ? self->m_compositor->getRenderableSurface() : nullptr;
-                                if (self->m_inputMapper && activeSurface && (fx != 0.0f || fy != 0.0f)) {
-                                    self->m_inputMapper->handleMouseMove(0, 0, fx, fy, activeSurface);
-                                    if (self->m_compositor) self->m_compositor->flush();
+                                static float s_accX = 0.0f;
+                                static float s_accY = 0.0f;
+                                static bool s_scheduled = false;
+                                s_accX += static_cast<float>(wl_fixed_to_double(dx_unaccel));
+                                s_accY += static_cast<float>(wl_fixed_to_double(dy_unaccel));
+                                if (!s_scheduled) {
+                                    s_scheduled = true;
+                                    QTimer::singleShot(4, self, [self]() {
+                                        s_scheduled = false;
+                                        float mx = s_accX;
+                                        float my = s_accY;
+                                        s_accX = 0.0f;
+                                        s_accY = 0.0f;
+                                        if (!self->m_aimModeActive) return;
+                                        struct wlr_surface *activeSurface = self->m_compositor ? self->m_compositor->getRenderableSurface() : nullptr;
+                                        if (self->m_inputMapper && activeSurface && (mx != 0.0f || my != 0.0f)) {
+                                            self->m_inputMapper->handleMouseMove(0, 0, mx, my, activeSurface);
+                                            if (self->m_compositor) self->m_compositor->flush();
+                                        }
+                                    });
                                 }
                             }
                         };
@@ -1052,7 +1070,7 @@ void AndroidCanvas::setAimMode(bool active, QPointF anchorNorm)
         showToast("🎯 Aim Lock Active (Press Aim Key or ESC to unlock)", 2000);
 
         // 2. Read raw mouse deltas directly from /dev/input/mice
-        if (m_rawMouseFd < 0) {
+        if (!m_wlRelPointer && m_rawMouseFd < 0) {
             m_rawMouseFd = ::open("/dev/input/mice", O_RDONLY | O_NONBLOCK);
             if (m_rawMouseFd >= 0) {
                 m_rawMouseNotifier = new QSocketNotifier(m_rawMouseFd, QSocketNotifier::Read, this);

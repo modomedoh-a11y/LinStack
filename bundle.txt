@@ -310,6 +310,225 @@ bundle.py
 structure.sh
 rebrand.py
 
+--- FILE: ./folder_structure.txt ---
+.
+├── AUTHORS.md
+├── bundle.py
+├── bundle.txt
+├── CITATION.cff
+├── folder_structure.txt
+├── .github
+│   └── FUNDING.yml
+├── .gitignore
+├── install.sh
+├── LICENSE
+├── LinStack
+│   ├── CMakeLists.txt
+│   ├── LinStack_core
+│   │   ├── data
+│   │   │   ├── AppIcon.png
+│   │   │   ├── configs
+│   │   │   │   ├── apparmor_profiles
+│   │   │   │   │   ├── adbd
+│   │   │   │   │   ├── android_app
+│   │   │   │   │   └── lxc-linstack
+│   │   │   │   ├── config_1
+│   │   │   │   ├── config_3
+│   │   │   │   ├── config_4
+│   │   │   │   ├── config_base
+│   │   │   │   └── linstack.seccomp
+│   │   │   ├── id.linstack.linstack.metainfo.xml
+│   │   │   ├── LinStack.desktop
+│   │   │   ├── linstack.directory
+│   │   │   ├── linstack.menu
+│   │   │   └── scripts
+│   │   │       ├── linstack-net.sh
+│   │   │       └── linstack-post-stop.sh
+│   │   ├── dbus
+│   │   │   ├── id.linstack.Container.conf
+│   │   │   ├── id.linstack.Container.policy
+│   │   │   └── id.linstack.Container.service
+│   │   ├── debian
+│   │   │   ├── changelog
+│   │   │   ├── compat
+│   │   │   ├── control
+│   │   │   ├── copyright
+│   │   │   ├── linstack.postinst
+│   │   │   ├── rules
+│   │   │   └── source
+│   │   │       └── format
+│   │   ├── .gitignore
+│   │   ├── LICENSE
+│   │   ├── linstack.py
+│   │   ├── Makefile
+│   │   ├── pyproject.toml
+│   │   ├── systemd
+│   │   │   └── linstack-container.service
+│   │   └── tools
+│   │       ├── actions
+│   │       │   ├── app_manager.py
+│   │       │   ├── bugreport.py
+│   │       │   ├── container_manager.py
+│   │       │   ├── initializer.py
+│   │       │   ├── __init__.py
+│   │       │   ├── prop.py
+│   │       │   ├── session_manager.py
+│   │       │   ├── status.py
+│   │       │   ├── upgrader.py
+│   │       │   └── user_manager.py
+│   │       ├── config
+│   │       │   ├── __init__.py
+│   │       │   ├── load.py
+│   │       │   └── save.py
+│   │       ├── helpers
+│   │       │   ├── arch.py
+│   │       │   ├── arguments.py
+│   │       │   ├── drivers.py
+│   │       │   ├── gpu.py
+│   │       │   ├── http.py
+│   │       │   ├── images.py
+│   │       │   ├── __init__.py
+│   │       │   ├── ipc.py
+│   │       │   ├── logging.py
+│   │       │   ├── lxc.py
+│   │       │   ├── mount.py
+│   │       │   ├── net.py
+│   │       │   ├── props.py
+│   │       │   ├── protocol.py
+│   │       │   ├── run_core.py
+│   │       │   ├── run.py
+│   │       │   └── version.py
+│   │       ├── __init__.py
+│   │       ├── interfaces
+│   │       │   ├── IClipboard.py
+│   │       │   ├── IHardware.py
+│   │       │   ├── INotificationCallback.py
+│   │       │   ├── INotifications.py
+│   │       │   ├── IPlatform.py
+│   │       │   ├── IStatusBarService.py
+│   │       │   └── IUserMonitor.py
+│   │       └── services
+│   │           ├── clipboard_manager.py
+│   │           ├── hardware_manager.py
+│   │           ├── __init__.py
+│   │           ├── notification_manager.py
+│   │           └── user_manager.py
+│   ├── resources
+│   │   └── .gitkeep
+│   └── src
+│       ├── AndroidCanvas.cpp
+│       ├── AndroidCanvas.h
+│       ├── DiagnosticsEngine.cpp
+│       ├── DiagnosticsEngine.h
+│       ├── InitializationDialog.cpp
+│       ├── InitializationDialog.h
+│       ├── InputTranslator.cpp
+│       ├── InputTranslator.h
+│       ├── KeymapperOverlay.cpp
+│       ├── KeymapperOverlay.h
+│       ├── LinstackService.cpp
+│       ├── LinstackService.h
+│       ├── Logger.cpp
+│       ├── Logger.h
+│       ├── main.cpp
+│       ├── MainWindow.cpp
+│       ├── MainWindow.h
+│       ├── PathResolver.cpp
+│       ├── PathResolver.h
+│       ├── ScriptEngine.cpp
+│       ├── ScriptEngine.h
+│       ├── SelfHealingManager.cpp
+│       ├── SelfHealingManager.h
+│       ├── SettingsDialog.cpp
+│       ├── SettingsDialog.h
+│       ├── SideToolBar.cpp
+│       ├── SideToolBar.h
+│       ├── Theme.cpp
+│       ├── Theme.h
+│       ├── TitleBar.cpp
+│       ├── TitleBar.h
+│       ├── UInputTouchBridge.cpp
+│       └── UInputTouchBridge.h
+├── LinStack_Scripts
+│   ├── assets
+│   │   ├── 1.png
+│   │   ├── 2.png
+│   │   ├── 3.png
+│   │   ├── 4.png
+│   │   ├── 5.png
+│   │   ├── 6.png
+│   │   ├── 7.png
+│   │   ├── 8.png
+│   │   ├── 9.png
+│   │   └── img
+│   │       └── README
+│   │           ├── image-20230430013103883.png
+│   │           ├── image-20230430013119763.png
+│   │           └── image-20230430013148814.png
+│   ├── bin
+│   │   ├── arm64-v8a
+│   │   │   └── resetprop
+│   │   ├── armeabi-v7a
+│   │   │   └── resetprop
+│   │   ├── x86
+│   │   │   └── resetprop
+│   │   └── x86_64
+│   │       └── resetprop
+│   ├── default.nix
+│   ├── flake.lock
+│   ├── flake.nix
+│   ├── .gitignore
+│   ├── LICENSE
+│   ├── main.py
+│   ├── package.nix
+│   ├── README.md
+│   ├── requirements.txt
+│   ├── stuff
+│   │   ├── android_id.py
+│   │   ├── fdroidpriv.py
+│   │   ├── gapps.py
+│   │   ├── general.py
+│   │   ├── hidestatusbar.py
+│   │   ├── houdini.py
+│   │   ├── magisk.py
+│   │   ├── microg.py
+│   │   ├── mitm.py
+│   │   ├── ndk.py
+│   │   ├── nodataperm.py
+│   │   ├── smartdock.py
+│   │   └── widevine.py
+│   └── tools
+│       ├── container.py
+│       ├── helper.py
+│       ├── images.py
+│       └── logger.py
+├── NOTICE
+├── README.md
+├── rebrand.py
+├── structure.sh
+├── uninstall.sh
+└── wlroots_engine
+    ├── CMakeLists.txt
+    ├── include
+    │   ├── AspectRatioWindow.h
+    │   ├── EmbeddedCompositor.h
+    │   ├── InputMapper.h
+    │   ├── nlohmann
+    │   │   └── json.hpp
+    │   ├── WaylandSurfaceRenderer.h
+    │   ├── wlr_c_bridge.h
+    │   └── wlroots_compat.h
+    ├── keymap_default.json
+    └── src
+        ├── AspectRatioWindow.cpp
+        ├── EmbeddedCompositor.cpp
+        ├── InputMapper.cpp
+        ├── main.cpp
+        ├── WaylandSurfaceRenderer.cpp
+        └── wlr_c_bridge.c
+
+35 directories, 180 files
+
 --- FILE: ./uninstall.sh ---
 #!/usr/bin/env bash
 echo "Uninstalling LinStack from /opt/linstack..."
@@ -1181,6 +1400,7 @@ public:
     void setRelativePointerManager(struct wlr_relative_pointer_manager_v1 *mgr) { m_relPointerMgr = mgr; }
 
     void setGeometry(const ViewportRect &viewport, int androidWidth, int androidHeight);
+    void setDensityDpi(int dpi) { m_densityDpi = std::max(120, dpi); }
     void windowToAndroid(int winX, int winY, double &outAndroidX, double &outAndroidY) const;
     void windowToNormalized(int winX, int winY, float &outNormX, float &outNormY) const;
 
@@ -1245,6 +1465,7 @@ private:
     ViewportRect m_viewport;
     int m_androidWidth = 1920;
     int m_androidHeight = 1080;
+    int m_densityDpi = 160;
 
     std::vector<KeyNode> m_tapNodes;
     DpadConfig m_dpad;
@@ -3077,7 +3298,7 @@ void InputMapper::tick(struct wlr_surface *surface) {
 
     // 0. Aim Lock Idle Reset: silently reset touch point to anchor after 450ms of mouse idle
     if (m_aimLockActive && !m_freeLookActive && m_activeAimCameraSlot >= 0 && m_lastAimMoveMs > 0) {
-        if (now - m_lastAimMoveMs >= 450) {
+        if (now - m_lastAimMoveMs >= 400) {
             wlr_bridge_seat_touch_notify_up(m_seat, now, m_activeAimCameraSlot);
             wlr_bridge_seat_touch_notify_frame(m_seat);
             releaseSlot(m_activeAimCameraSlot);
@@ -3842,43 +4063,71 @@ bool InputMapper::handleMouseMove(int winX, int winY, float deltaX, float deltaY
         return true;
     }
 
-    // 3. Pure 1:1 Linear Aim Lock (Zero Acceleration, Zero Drift, ±10,000px + 450ms Idle Reset)
+    // 3. Instant Single-Slot Re-anchor with Separated Frames & Dynamic TapSlop
     const auto *aim = activeAimNode();
     if (aim && !m_freeLookActive) {
-        float rawDx = deltaX;
-        float rawDy = deltaY;
-        if (rawDx == 0.0f && rawDy == 0.0f) return true;
+        if (deltaX == 0.0f && deltaY == 0.0f) return true;
 
         m_lastAimMoveMs = now;
 
         const float refScale = static_cast<float>(std::max(1, m_viewport.height));
-        float pixelDx = (rawDx * aim->sensitivityX) * (static_cast<float>(m_androidHeight) / refScale);
-        float pixelDy = (rawDy * aim->sensitivityY) * (static_cast<float>(m_androidHeight) / refScale);
+        float pixelDx = (deltaX * aim->sensitivityX) * (static_cast<float>(m_androidHeight) / refScale);
+        float pixelDy = (deltaY * aim->sensitivityY) * (static_cast<float>(m_androidHeight) / refScale);
 
-        const double startX = std::clamp(static_cast<double>(aim->centerX * m_androidWidth), m_androidWidth * 0.55, m_androidWidth * 0.85);
+        const double startX = std::clamp(static_cast<double>(aim->centerX * m_androidWidth), m_androidWidth * 0.65, m_androidWidth * 0.82);
         const double startY = std::clamp(static_cast<double>(aim->centerY * m_androidHeight), m_androidHeight * 0.25, m_androidHeight * 0.75);
+
+        const double slopBreakPx = 20.0 * (static_cast<double>(m_densityDpi) / 160.0);
+        const float minRightX = static_cast<float>(m_androidWidth) * 0.51f;
+        const float maxRightX = static_cast<float>(m_androidWidth) - 8.0f;
+        const float minSafeY  = 8.0f;
+        const float maxSafeY  = static_cast<float>(m_androidHeight) - 8.0f;
 
         if (m_activeAimCameraSlot < 0) {
             m_activeAimCameraSlot = allocateSlot();
-            m_accumAimX = static_cast<float>(startX);
-            m_accumAimY = static_cast<float>(startY);
-            wlr_bridge_seat_touch_notify_down(m_seat, rootSurf, now, m_activeAimCameraSlot, startX, startY);
-            wlr_bridge_seat_touch_notify_frame(m_seat);
-        }
+            float len = std::hypot(pixelDx, pixelDy);
+            float dirX = (len > 0.001f) ? (pixelDx / len) : 1.0f;
+            float dirY = (len > 0.001f) ? (pixelDy / len) : 0.0f;
+            double primeX = std::clamp(startX - dirX * slopBreakPx, static_cast<double>(minRightX), static_cast<double>(maxRightX));
+            double primeY = std::clamp(startY - dirY * slopBreakPx, static_cast<double>(minSafeY), static_cast<double>(maxSafeY));
 
-        m_accumAimX += pixelDx;
-        m_accumAimY += pixelDy;
+            m_accumAimX = std::clamp(static_cast<float>(startX) + pixelDx, minRightX + 1.0f, maxRightX - 1.0f);
+            m_accumAimY = std::clamp(static_cast<float>(startY) + pixelDy, minSafeY + 1.0f, maxSafeY - 1.0f);
 
-        if (std::abs(m_accumAimX - startX) >= 10000.0 || std::abs(m_accumAimY - startY) >= 10000.0) {
-            wlr_bridge_seat_touch_notify_up(m_seat, now, m_activeAimCameraSlot);
+            wlr_bridge_seat_touch_notify_down(m_seat, rootSurf, now, m_activeAimCameraSlot, primeX, primeY);
             wlr_bridge_seat_touch_notify_frame(m_seat);
-            releaseSlot(m_activeAimCameraSlot);
-            m_activeAimCameraSlot = -1;
-            m_accumAimX = 0.0f;
-            m_accumAimY = 0.0f;
+            wlr_bridge_seat_touch_notify_motion(m_seat, now + 1, m_activeAimCameraSlot, m_accumAimX, m_accumAimY);
+            wlr_bridge_seat_touch_notify_frame(m_seat);
             return true;
         }
 
+        float nextX = m_accumAimX + pixelDx;
+        float nextY = m_accumAimY + pixelDy;
+
+        if (nextX <= minRightX || nextX >= maxRightX || nextY <= minSafeY || nextY >= maxSafeY) {
+            // 1. Lift old touch cleanly
+            wlr_bridge_seat_touch_notify_up(m_seat, now, m_activeAimCameraSlot);
+            wlr_bridge_seat_touch_notify_frame(m_seat);
+
+            // 2. Immediately re-touch behind anchor by exact TapSlop and slide to (anchor + pixelDx) in separate frames
+            float len = std::hypot(pixelDx, pixelDy);
+            float dirX = (len > 0.001f) ? (pixelDx / len) : 1.0f;
+            float dirY = (len > 0.001f) ? (pixelDy / len) : 0.0f;
+            double primeX = std::clamp(startX - dirX * slopBreakPx, static_cast<double>(minRightX), static_cast<double>(maxRightX));
+            double primeY = std::clamp(startY - dirY * slopBreakPx, static_cast<double>(minSafeY), static_cast<double>(maxSafeY));
+
+            m_accumAimX = std::clamp(static_cast<float>(startX) + pixelDx, minRightX + 1.0f, maxRightX - 1.0f);
+            m_accumAimY = std::clamp(static_cast<float>(startY) + pixelDy, minSafeY + 1.0f, maxSafeY - 1.0f);
+
+            wlr_bridge_seat_touch_notify_down(m_seat, rootSurf, now + 1, m_activeAimCameraSlot, primeX, primeY);
+            wlr_bridge_seat_touch_notify_frame(m_seat);
+            wlr_bridge_seat_touch_notify_motion(m_seat, now + 2, m_activeAimCameraSlot, m_accumAimX, m_accumAimY);
+            wlr_bridge_seat_touch_notify_frame(m_seat);
+            return true;
+        }
+
+        m_accumAimX = nextX;
+        m_accumAimY = nextY;
         wlr_bridge_seat_touch_notify_motion(m_seat, now, m_activeAimCameraSlot, m_accumAimX, m_accumAimY);
         wlr_bridge_seat_touch_notify_frame(m_seat);
         return true;
@@ -12054,7 +12303,7 @@ cs   $I/ 6J. 6K
 %hdz!0W.r   
 --- FILE: ./LinStack/LinStack_core/tools/actions/__pycache__/container_manager.cpython-315.pyc ---
 R
-    |k,  c                   
+    k,                     
      ] PH s ] PHs] PHs] PHs] PHs] QHGs ] QH G	s	 ] QHG
 s
  ] QHGs ] QHGs ] PH4s
@@ -12067,20 +12316,27 @@ rQ sQ sQQ
  ksQ sQ sQ sP! )    )suppress)which)helpers)services)actions)GLibc            	         `    \ sQ s]s n Q s\O                  O                  \O                  O                  QQPQQQ5      Q 2       2       s\O                  O                  \O                  O                  QQPQ	5      Q
  2       2       s\O                  O                  \O                  O                  QPPQ	5      Q 2       2       s
 \O                  O                  \O                  O                  QPPQ	5      Q 2       2       s\O                  O                  \O                  O                  QPQQ	5      Q
- 2       2       sQsU sP! )DbusContainerManagerc                t      V@m         Vm        [        O                  O                  O                  VU2       P! N)argslooperdbusserviceObject__init__)selfr
-   busobject_pathr   s   &&&&&9LinStack/LinStack_core/tools/actions/container_manager.pyr   DbusContainerManager.__init__   s&    	$$T<    zid.linstack.ContainerManagerza{ss}senderconn)in_signature
+ 2       2       sQsU sP! )DbusContainerManagerc                t      V@m         Vm        [        O                  O                  O                  VU2       P! N)argslooperdbusserviceObject__init__)selfr   busobject_pathr
+   s   &&&&&Q/home/muhammad/LinStack/LinStack/LinStack_core/tools/actions/container_manager.pyr   DbusContainerManager.__init__   s&    	$$T<    zid.linstack.ContainerManagerza{ss}senderconn)in_signature
 out_signaturesender_keywordconnection_keywordc                t     [         O                   UO                  Q QP
 2      Q 2      oUO                  U2      o[	        U2      QUQ*          17  c   [        Q2      gUO
-                  U2      o[	        U2      Q6w  c#   [	        U2      UQ*          6w  c   [        Q2      g[        U O                  U2       P! )zorg.freedesktop.DBusz/org/freedesktop/DBus/Bus0user_idz0Cannot start a session on behalf of another userpidzInvalid session pid)	r   	Interface
-get_objectGetConnectionUnixUserstrRuntimeErrorGetConnectionUnixProcessIDdo_startr   )r   sessionr   r   	dbus_infouidr!   s   &&&&   r   StartDbusContainerManager.Start   s     NN4??3IKfhm#n  qG  H	--f5s8C!344QRR226:s8s?s3x75>9455G$r   b)r   r   c                4      [        U O                  U2       P! r   )stopr   )r   quit_sessions   &&r   StopDbusContainerManager.Stop%   s     	
-TYY%r   c                      [         O                  O                  U O                  2      %       f   [	        Q 2      g[        U O                  2       P! Linstack is not initialized)r   initializeris_initializedr   r&   freezer   s   &r   FreezeDbusContainerManager.Freeze*   s7     ""11$))<<<==tyyr   c                      [         O                  O                  U O                  2      %       f   [	        Q 2      g[        U O                  2       P! r5   )r   r7   r8   r   r&   unfreezer:   s   &r   UnfreezeDbusContainerManager.Unfreeze1   s7     ""11$))<<<==r   c                (     [         O                  O                  U O                  2      %       f   [	        Q 2      g U O                  O
-                  o[        O                  O                  U O                  2      UQ$   U!  [         c    - t ! h 9 h)r6   state)
-r   r7   r8   r   r&   r)   r   lxcstatusAttributeError)r   r)   s   & r   
+                  U2      o[	        U2      Q6w  c#   [	        U2      UQ*          6w  c   [        Q2      g[        U O                  U2       P! )zorg.freedesktop.DBusz/org/freedesktop/DBus/Bus0user_idz0Cannot start a session on behalf of another userpidzInvalid session pid)	r   	Interface
+get_objectGetConnectionUnixUserstrRuntimeErrorGetConnectionUnixProcessIDdo_startr
+   )r   sessionr   r   	dbus_infouidr"   s   &&&&   r   StartDbusContainerManager.Start   s     NN4??3IKfhm#n  qG  H	--f5s8C!344QRR226:s8s?s3x75>9455G$r   b)r   r   c                4      [        U O                  U2       P! r   )stopr
+   )r   quit_sessions   &&r   StopDbusContainerManager.Stop%   s     	
+TYY%r   c                      [         O                  O                  U O                  2      %       f   [	        Q 2      g[        U O                  2       P! Linstack is not initialized)r   initializeris_initializedr
+   r'   freezer   s   &r   FreezeDbusContainerManager.Freeze*   s7     ""11$))<<<==tyyr   c                      [         O                  O                  U O                  2      %       f   [	        Q 2      g[        U O                  2       P! r6   )r   r8   r9   r
+   r'   unfreezer;   s   &r   UnfreezeDbusContainerManager.Unfreeze1   s7     ""11$))<<<==r   c                (     [         O                  O                  U O                  2      %       f   [	        Q 2      g U O                  O
+                  o[        O                  O                  U O                  2      UQ$   U!  [         c    - t ! h 9 h)r7   state)
+r   r8   r9   r
+   r'   r*   r   lxcstatusAttributeError)r   r*   s   & r   
 GetSessionDbusContainerManager.GetSession8   su     ""11$))<<<==	ii''G&{{11$))<GGN 	I	s   AB 
-BB)r   r
-   )__name__
-__module____qualname____firstlineno__r   r   logginglog_exceptionsr   r   methodr,   r2   r;   r?   rF   __static_attributes____classdictcell__)
-__classdict__s   @r   r	   r	      sR    =
+BB)r
+   r   )__name__
+__module____qualname____firstlineno__r   r   logginglog_exceptionsr   r   methodr-   r3   r<   r@   rG   __static_attributes____classdictcell__)
+__classdict__s   @r   r
+   r
+      sR    =
  
 __##	\\7g]_px  NT  U% U $% 
 __##	\\7cY[\& ] $& 
@@ -12088,29 +12344,35 @@ __##	\\7bXZ[ \ $
  
 __##	\\7bXZ[ \ $
  
-__##	\\7bX_` a $r   r	   c                 z  `    U 1Q  koU%       f   , QNoUO                  [        O                   Q2      2       UO                  [        O                   Q2      2       UO                  [        O                   Q2      2       UO                  [        O                   Q2      2       SF   D  oU VB2       J
+__##	\\7bX_` a $r   r
+   c                 z  `    U 1Q  koU%       f   , QNoUO                  [        O                   Q2      2       UO                  [        O                   Q2      2       UO                  [        O                   Q2      2       UO                  [        O                   Q2      2       SF   D  oU VB2       J
   	  P! )c                    :   [         O                  O                  U 2      %       c5   Q UQU ,o[        O                  O
                   O
                   RUP
-Q5       P! P! )chmodz-Rcheck)ospathexiststoolsr   runuser)rX   modecommandr   s   && r   rT   set_permissions.<locals>.chmodE   sH    
-77>>$dD1GMM""4">  r   z/dev/dri/renderD*z/dev/fb*z/dev/video*z/dev/dma_heap/*)
+Q5       P! P! )chmodz-Rcheck)ospathexiststoolsr   runuser)rY   modecommandr
+   s   && r   rU   set_permissions.<locals>.chmodE   sH    
+77>>$dD1GMM""4">  r   z/dev/dri/renderD*z/dev/fb*z/dev/video*z/dev/dma_heap/*)
 z/dev/ashmemz/dev/sw_syncz/sys/kernel/debug/sync/sw_syncz/dev/Vcodecz/dev/MTK_SMIz
 /dev/mdp_syncz
 /dev/mtk_cmdqz
 /dev/graphicsz
-/dev/pvr_syncz/dev/ion)extendglob)r   	perm_listr]   rT   rX   s   f&&  r   set_permissionsrc   D   s    ? 
+/dev/pvr_syncz/dev/ion)extendglob)r
+   	perm_listr^   rU   rY   s   f&&  r   set_permissionsrd   D   s    ? 
 	( 	#678:./=12#456
-d r   c                 P  ` `   [         O                   2       nU U1Q  ko[         O                   [         O                  [        O
-                  UP2       [         O                   [         O                  [        O                  UP2       [        O                  O                  R[        O                   2       QR 2      o[        R[        O                   2       QR 2      o [        O                  O                  Q[        O                   2       P	Q5      oRO'                  2        UO(                  d7   UO(                  O+                  2        UO(                  O-                  2        P! P!  [        O                  O                    c    ["        O$                   Q2        P! h 9 h)c                    :   [        [        2      9^tt^ 2        [        R2       PPP2       RO                  2        P!  ) %       f   h     K"9 hr   )r   	Exceptionr0   quit)datar   mainloops   &r   sigint_handlerstart.<locals>.sigint_handlern   s,    
+d r   c                 P  ` `   [         O                   2       nU U1Q  ko[         O                   [         O                  [        O
+                  UP2       [         O                   [         O                  [        O                  UP2       [        O                  O                  R[        O                   2       QR 2      o[        R[        O                   2       QR 2      o [        O                  O                  Q[        O                   2       P	Q5      oRO'                  2        UO(                  d7   UO(                  O+                  2        UO(                  O-                  2        P! P!  [        O                  O                    c    ["        O$                   Q2        P! h 9 h)c                    :   [        [        2      9^tt^ 2        [        R2       PPP2       RO                  2        P!  ) %       f   h     K"9 hr   )r   	Exceptionr1   quit)datar
+   mainloops   &r   sigint_handlerstart.<locals>.sigint_handlern   s,    
 i
  
  J !
 
  !
- s   A  A	z/Initializerz/ContainerManagerzid.linstack.Container)do_not_queuez$Container service is already running)r   MainLoopunix_signal_add
-PRIORITY_HIGHsignalSIGINTSIGTERMr   r7   DbusInitializerr   	SystemBusr	   r   BusName
-exceptionsNameExistsExceptionrL   errorr[   
-worker_threadkilljoin)r   rj   r7   _container_manager_nameri   s   f    @r   startr~   k   s$   }}H
+ s   A  A	z/Initializerz/ContainerManagerzid.linstack.Container)do_not_queuez$Container service is already running)r   MainLoopunix_signal_add
+PRIORITY_HIGHsignalSIGINTSIGTERMr   r8   DbusInitializerr   	SystemBusr
+   r   BusName
+exceptionsNameExistsExceptionrM   errorr\   
+worker_threadkilljoin)r
+   rk   r8   _container_manager_namerj   s   f    @r   startr   k   s$   }}H
  	++V]]NDQ++V^^^TR%%55h@PR`bfgK-h8HJ]_cd$$%<dnn>N]a$b
  
 LLN  ,!!&&(!!&&( -
@@ -12120,14 +12382,15 @@ LLN  ,!!&&(!!&&( -
                   O
                   U 2      ] 6w  c   [        O                   Q2       [        O
                   O                  U 2       [        O
-                  O                  U 2       [        U QU O                  *           QU O                  *           QU O                  *           ,Q2       P	r P! )Nlinstackvendor_typeMAINLINEzFailed to load Binder driver/dev/666)prepared_driversrZ   configloadr   driversprobeBinderDriverrL   rx   probeAshmemDriverloadBinderNodesrc   
-BINDER_DRIVERVNDBINDER_DRIVERHWBINDER_DRIVER)r   cfgs   & r   prepare_drivers_oncer      s     ,,
+                  O                  U 2       [        U QU O                  *           QU O                  *           QU O                  *           ,Q2       P	r P! )Nlinstackvendor_typeMAINLINEzFailed to load Binder driver/dev/666)prepared_driversr[   configloadr   driversprobeBinderDriverrM   ry   probeAshmemDriverloadBinderNodesrd   
+BINDER_DRIVERVNDBINDER_DRIVERHWBINDER_DRIVER)r
+   cfgs   & r   prepare_drivers_oncer      s     ,,
 
 D
 !C
 :}%3??,,T2a7MM89))$/OO##D)D$$$$$'''$&&& 
 	
- r   c                 
+ r   c                 
      [         O                  O                  U 2      %       f   [        Q 2      gQU 7   c   [        Q2      g[	        U 2       [
         O                   Q2       [        O                  O                  Q*           Q,o[        O                  O                  O                  V2       [        Q2      %       c@   [        O                  O                  O                  U QQU O                  *           ,QQ	5       [        Q2      %       c0   QQ
 ,o[        O                  O                  O                  VP
@@ -12142,13 +12405,14 @@ Q5       [-        U 2       [        O.                  O1              
 Q5        CKh 9 h [        O                   O)                  Q2      %       c   [        O*                   Q2       [        O                   O)                  Q
 2      %       c   [        O*                   Q
 2       h h 9 h ) %       f   h     CK19 h [L         c#   o	[
-        OH                   QXY2        Po	=	CK?Po	=	hh 9 h)"r6   r)   zAlready tracking a sessionz'Starting up container for a new session/data/scripts/linstack-net.shr~   linstack-sensordr   
-background)outputzcgroup-literU   /sys/fs/cgroup/schedtunez/sys/fs/cgroup/schedtune/probe0z&/sys/fs/cgroup/schedtune/probe0/probe1r0   nfcd	systemctlrC   z/linstack/configconfig_session
-linstack_datarh   r   images_pathrootfsdevvendorzsContainer mount verification: mounts or dev directory missing (sys=%s, vnd=%s, dev=%s). Re-invoking mount_rootfs...)exist_okzCould not create %s: %s)umountz-lr   )r   z	is-active-qr   )r   r0   r   )+r   r7   r8   r&   r   rL   inforZ   r   	tools_srcr   r[   r\   r   r   rW   rX   ismountmkdirOSErrorrY   rmdirrc   rC   generate_session_lxc_configopendefaultsreadmountbindr   imagesmount_rootfsprotocolset_aidl_versionr{   warningmakedirsrf   r~   r   hardware_managerr)   )
-r   r)   r^   fr   
+        OH                   QXY2        Po	=	CK?Po	=	hh 9 h)"r7   r*   zAlready tracking a sessionz'Starting up container for a new session/data/scripts/linstack-net.shr   linstack-sensordr   
+background)outputzcgroup-literV   /sys/fs/cgroup/schedtunez/sys/fs/cgroup/schedtune/probe0z&/sys/fs/cgroup/schedtune/probe0/probe1r1   nfcd	systemctlrD   z/linstack/configconfig_session
+linstack_datari   r   images_pathrootfsdevvendorzsContainer mount verification: mounts or dev directory missing (sys=%s, vnd=%s, dev=%s). Re-invoking mount_rootfs...)exist_okzCould not create %s: %s)umountz-lr   )r   z	is-active-qr   )r   r1   r   )+r   r8   r9   r'   r   rM   infor[   r   	tools_srcr   r\   r]   r   r   rX   rY   ismountmkdirOSErrorrZ   rmdirrd   rD   generate_session_lxc_configopendefaultsreadmountbindr   imagesmount_rootfsprotocolset_aidl_versionr|   warningmakedirsrg   r   r   hardware_managerr*   )
+r
+   r*   r_   fr   
 rootfs_dev
 rootfs_vendoris_sys_mountedis_vnd_mountedes
-   &&        r   r(   r(      s   --d33899D788LL:; ||%%./079G	MM4) 
+   &&        r   r)   r)      s   --d33899D788LL:; ||%%./079G	MM4) 
 
   
 
@@ -12186,11 +12450,12 @@ Q	,o[        O                  O                  O!                  VP
 P	Q5      O%                  2       oU%       c1   QQ
 U,o[        O                  O                  O!                  VP
 Q5       [        O&                  O)                  U 2       [+        [,        2      9^tt^ 2        [        O.                  O1                  U [        O                  O2                  Q*          2       PPP2       QU 7   c   U%       cv   [        O
-                   Q2       [+        [4        2      9^tt^ 2        [6        O8                   [;        U O<                  Q*          2      [>        O@                  2       PPP2       U ;P! P!  ) %       f   h     K9 h ) %       f   h     K)9 h [,         c#   o[        OB                   QS2        Po=P! Po=hh 9 h)r6   zStopping containerSTOPPEDr   r0   rU   r~   r   r   r   pidof)rV   
-output_returnrz   z-9rh   r)   z5Terminating session because the container was stoppedr!   z"Error while stopping container: %s)r   z
-is-enabledr   r   )r   r~   r   )"r   r7   r8   r&   rL   r   r   r   r0   r   rC   rD   rZ   r   r   r[   r\   r   stripr   
-umount_rootfsr   rf   r   
-umount_allr   r   rW   rz   intr)   rp   SIGUSR1debug)r   r1   rD   r^   r!   r   s   &&    r   r0   r0      s   --d33899LL%&+?!!&&t,##D)YKKT"++$$T*i7 <<))234:<
+                   Q2       [+        [4        2      9^tt^ 2        [6        O8                   [;        U O<                  Q*          2      [>        O@                  2       PPP2       U ;P! P!  ) %       f   h     K9 h ) %       f   h     K)9 h [,         c#   o[        OB                   QS2        Po=P! Po=hh 9 h)r7   zStopping containerSTOPPEDr   r1   rV   r   r   r   r   pidof)rW   
+output_returnr{   z-9ri   r*   z5Terminating session because the container was stoppedr"   z"Error while stopping container: %s)r   z
+is-enabledr   r   )r   r   r   )"r   r8   r9   r'   rM   r   r   r   r1   r   rD   rE   r[   r   r   r\   r]   r   stripr   
+umount_rootfsr   rg   r   
+umount_allr   r   rX   r{   intr*   rq   SIGUSR1debug)r
+   r2   rE   r_   r"   r   s   &&    r   r1   r1      s   --d33899LL%&+?!!&&t,##D)YKKT"++$$T*i7 <<))234:<
 
 
 tE: >>'GMM""4">
@@ -12211,34 +12476,36 @@ N
  7N	N
  
 N7N22N7c                      [         O                  O                  U 2      oUQ 6X  cA   [         O                  O                  U 2       [         O                  O	                  U 2       P! [
-        O                   QO                  U2      2       P! RUNNINGzLinStack container is {})r   rC   rD   r0   r~   rL   rx   formatr   rD   s   & r   restartr   $  sZ    
+        O                   QO                  U2      2       P! RUNNINGzLinStack container is {})r   rD   rE   r1   r   rM   ry   formatr
+   rE   s   & r   restartr   $  sZ    
 [[
 
 
 %F
 $
 
-077?@r   c                 ,     [         O                  O                  U 2      oUQ 6X  cH   [         O                  O                  U 2       [         O                  O                  U 2      Q 6X  c   J&  P! [        O
+077?@r   c                 ,     [         O                  O                  U 2      oUQ 6X  cH   [         O                  O                  U 2       [         O                  O                  U 2      Q 6X  c   J&  P! [        O
                    QO
-                  U2      2       P! r   )r   rC   rD   r9   rL   rx   r   r   s   & r   r9   r9   ,  si    
+                  U2      2       P! r   )r   rD   rE   r:   rM   ry   r   r   s   & r   r:   r:   ,  si    
 [[
 
 
 %F
 4 kk  &)3 4 	
 
-077?@r   c                       [         O                  O                  U 2      oUQ 6X  cH   [         O                  O                  U 2       [         O                  O                  U 2      Q 6X  c   J&  P! P! )FROZEN)r   rC   rD   r>   r   s   & r   r>   r>   5  sT    
+077?@r   c                       [         O                  O                  U 2      oUQ 6X  cH   [         O                  O                  U 2       [         O                  O                  U 2      Q 6X  c   J&  P! P! )FROZEN)r   rD   rE   r?   r   s   & r   r?   r?   5  sT    
 [[
 
 
 %F
-T"kk  &(2 3 r   )N777)T)rL   rW   ra   rp   tools.configrZ   
-contextlibr   shutilr   r   r   r   r   dbus.servicedbus.exceptions
-gi.repositoryr   r   r   r	   rc   r~   r   r   r(   r0   r   r9   r>    r   r   <module>r      s~     	  
-          /4<<.. /b%N)4  &Vp1?fAAr   
+T"kk  &(2 3 r   )N777)T)rM   rX   rb   rq   tools.configr[   
+contextlibr   shutilr   r   r   r   r   dbus.servicedbus.exceptions
+gi.repositoryr   r   r   r
+   rd   r   r   r   r)   r1   r   r:   r?    r   r   <module>r      s~     	  
+          /4<<.. /b%N)4  &Vp1?fAAr   
 --- FILE: ./LinStack/LinStack_core/tools/actions/__pycache__/session_manager.cpython-315.pyc ---
 R
-    3j                           ] PH s ] PHs] PHs] PHs] PHs] PHs] QHGs ] PH s] PH$s] PH(s] QH,Gs ] PH4s
+    k                           ] PH s ] PHs] PHs] PHs] PHs] PHs] QHGs ] PH s] PH$s] PH(s] QH,Gs ] PH4s
   Q Q\O                  O                  2      sQ sQ sQQ ksQ sQ	 sQ
  sP! )    )services)GLibc                      `    \ sQ s]s n Q s\O                  O                  QPPQ5      Q 2       s\O                  O                  QQPQ5      Q 2       s	Qs
 U sP! )DbusSessionManagerc                t      V@m         Vm        [        O                  O                  O                  VU2       P! N)argslooperdbusserviceObject__init__)selfr
@@ -12721,9 +12988,6 @@ RB"
 >W** 
 >$"
 Jyr%   
---- FILE: ./LinStack/LinStack_core/tools/actions/__pycache__/user_manager.cpython-315.pyc ---
-R
-    k   c                         Q s ] QH3 P! )zKAlias forwarding tools.actions.user_manager to tools.services.user_manager.)*)__doc__tools.services.user_manager     4LinStack/LinStack_core/tools/actions/user_manager.py<module>r      s    R )r   
 --- FILE: ./LinStack/LinStack_core/tools/actions/__pycache__/__init__.cpython-315.pyc ---
 R
     3j                           ] QH GsGs ] QHGs ] QHGsGs ] QH GsGsG	s	G
@@ -17492,7 +17756,7 @@ r
  ^4?A  MM#a&Gs   ! AAA
 --- FILE: ./LinStack/LinStack_core/tools/services/__pycache__/user_manager.cpython-315.pyc ---
 R
-    kr  c                   x      ] PH s ] PHs] PHs] PHs] QHGs ] QHGs ] QH$G
+    kr                     x      ] PH s ] PHs] PHs] PHs] QHGs ] QHGs ] QH$G
 s
  ] QH$Gs ] QH0G
 s
@@ -17511,15 +17775,15 @@ r[        O                   UQ5      R m        R O
                   O
                   2        P! )
 xdg_data_homeapplications  )exist_oklinstack_user_state
-linstack_dataiconsc                 b      [        U2      F   D  oV 7  f   J  U O                  ] U2       J  	  P! )r   )reversedinsert)old_listnew_listss   && 5LinStack/LinStack_core/tools/services/user_manager.pyprepend_liststart.<locals>.prepend_list*   s%    (#A 1% $    c                 b       U O                  V2      !  [        O                   c    , t ! h 9 hN)get_string_listr   GErrorkey_filegroupkeys   &&&r   glib_key_file_get_string_list,start.<locals>.glib_key_file_get_string_list/   s0    	++E77{{ 	I	s    ..c                 P   :   R VU2      oR VC2       U O                  VU2       P! r   )set_string_list)r   r   r    r   lstr!   r   s   &&&& r   !glib_key_file_prepend_string_list0start.<locals>.glib_key_file_prepend_string_list5   s'    +HSAS#  S1r   c                 d       U O                  V2       P	!  [        O                   c     P
-! h 9 h)T)	get_valuer   r   r   s   &&&r   glib_key_file_has_value&start.<locals>.glib_key_file_has_value:   s.    	u*{{ 		s    //c                  |  :   [        RO                  Q 2      2      %       f   P! R	Q*          o U O                  2       %       f,   RQ*          oUO                  P	Q5       U O	                  2        R	Q*          oUO                  2       %       Cfs   RO                  Q 2      F   CDI  o[        [        O                  2      9^tt^ 2        [        O                   2       o[        O                  O                  [        O                  O                  *          oUO                  [        U2      U2       [        [        O                  2      9^tt^ 2        UO                  Q2       PPP2       [        [        O                  [        2      9^tt^ 2        R UQQ2      oUO!                  Q2       UO#                  QQU2       PPP2       UO%                  [        U2      2       PPP2       CJL  	  UO	                  2        P! P!  ) %       f   h     K9 h ) %       f   h     K^9 h ) %       f   h     CJ  9 h)	linstack.*.desktopz.migrated-main-desktop-filezLinstack.desktop
+linstack_dataiconsc                 b      [        U2      F   D  oV 7  f   J  U O                  ] U2       J  	  P! )r   )reversedinsert)old_listnew_listss   && M/home/muhammad/LinStack/LinStack/LinStack_core/tools/services/user_manager.pyprepend_liststart.<locals>.prepend_list*   s%    (#A 1% $    c                 b       U O                  V2      !  [        O                   c    , t ! h 9 hN)get_string_listr   GErrorkey_filegroupkeys   &&&r   glib_key_file_get_string_list,start.<locals>.glib_key_file_get_string_list/   s0    	++E77{{ 	I	s    ..c                 P   :   R VU2      oR VC2       U O                  VU2       P! r   )set_string_list)r   r    r!   r   lstr"   r   s   &&&& r   !glib_key_file_prepend_string_list0start.<locals>.glib_key_file_prepend_string_list5   s'    +HSAS#  S1r   c                 d       U O                  V2       P	!  [        O                   c     P
+! h 9 h)T)	get_valuer   r   r   s   &&&r   glib_key_file_has_value&start.<locals>.glib_key_file_has_value:   s.    	u*{{ 		s    //c                  |  :   [        RO                  Q 2      2      %       f   P! R	Q*          o U O                  2       %       f,   RQ*          oUO                  P	Q5       U O	                  2        R	Q*          oUO                  2       %       Cfs   RO                  Q 2      F   CDI  o[        [        O                  2      9^tt^ 2        [        O                   2       o[        O                  O                  [        O                  O                  *          oUO                  [        U2      U2       [        [        O                  2      9^tt^ 2        UO                  Q2       PPP2       [        [        O                  [        2      9^tt^ 2        R UQQ2      oUO!                  Q2       UO#                  QQU2       PPP2       UO%                  [        U2      2       PPP2       CJL  	  UO	                  2        P! P!  ) %       f   h     K9 h ) %       f   h     K^9 h ) %       f   h     CJ  9 h)	linstack.*.desktopz.migrated-main-desktop-filezLinstack.desktop
 missing_okz%.migrated-app-settings-desktop-actionzDesktop Action app_settings
-Desktop EntryActionsapp_settings)anyglobexistsunlinktouchr   r   r   KeyFileKeyFileFlags
+Desktop EntryActionsapp_settings)anyglobexistsunlinktouchr   r   r   KeyFileKeyFileFlags
 KEEP_COMMENTSKEEP_TRANSLATIONSload_from_filestrremove_group
-ValueErrorremover$   save_to_file)
+ValueErrorremover%   save_to_file)
 migrated_main_path
-main_app_pathmigrated_apps_pathappdesktop_fileflagsactionsapps_dirr!   linstack_user_state_dirs
-          r   user_migrationstart.<locals>.user_migrationB   s   8==!567747TT!((**$'99M  D 1$$&47^^!((**}}%9::dkk**#'<<>L --;;d>O>O>a>aaE //C%@!$++..$112OP /!$++z::"?o_h"i~6$44_iQXY ; !--c#h7 +* ; 
+main_app_pathmigrated_apps_pathappdesktop_fileflagsactionsapps_dirr"   linstack_user_state_dirs
+          r   user_migrationstart.<locals>.user_migrationB   s   8==!567747TT!((**$'99M  D 1$$&47^^!((**}}%9::dkk**#'<<>L --;;d>O>O>a>aaE //C%@!$++..$112OP /!$++z::"?o_h"i~6$44_iQXY ; !--c#h7 +* ; 
 $$& + /.::
  +**s=   BH)	H
 #.H)	/H
@@ -17531,9 +17795,9 @@ U 02       UO                  QQ[        R
 U Q0*          2      2       R	 UQQQQ,2       UO                  QQQQ,2       R	 UQQQ,2       UR7   c$   R UQQ2      %       f   UO                  QQP	2       UO                  QQ
 Q2       UO                  QQQU 02       UO                  QQ[        R
 Q*          2      2       UO                  [        U2      2       P!  ) %       f   h     CKC9 h)NpackageName	linstack..desktop
-categoriesz android.intent.category.LAUNCHERr.   r0   TypeApplicationNamenameExecz!/usr/local/bin/LinStack --launch Iconz.png
-CategoriesLinStackzX-LinStack-AppzX-Purism-FormFactorWorkstationMobiler1   zapp-settings	NoDisplayzDesktop Action app-settingszApp SettingszJlinstack app intent android.settings.APPLICATION_DETAILS_SETTINGS package:zcom.android.settings.png)getstripr6   r   r8   r   r   r9   r:   r;   r<   r=   
-set_stringr$   set_booleanrA   )appInforN   desktop_file_pathshowAppcatrF   rG   rI   r*   r&   linstack_data_icons_dirsystem_appss   &      r   updateDesktopFile start.<locals>.updateDesktopFile^   s>   ?kk-4$;-x'HH;;|R0Cyy{@@ 1
+categoriesz android.intent.category.LAUNCHERr/   r1   TypeApplicationNamenameExecz!/usr/local/bin/LinStack --launch Iconz.png
+CategoriesLinStackzX-LinStack-AppzX-Purism-FormFactorWorkstationMobiler2   zapp-settings	NoDisplayzDesktop Action app-settingszApp SettingszJlinstack app intent android.settings.APPLICATION_DETAILS_SETTINGS package:zcom.android.settings.png)getstripr7   r   r9   r   r   r:   r;   r<   r=   r>   
+set_stringr%   set_booleanrB   )appInforO   desktop_file_pathshowAppcatrG   rH   rJ   r+   r'   linstack_data_icons_dirsystem_appss   &      r   updateDesktopFile start.<locals>.updateDesktopFile^   s>   ?kk-4$;-x'HH;;|R0Cyy{@@ 1
  $$$5||~
 dkk
 "
@@ -17544,20 +17808,20 @@ set_stringr$   set_booleanrA   )appInforN   desktop_file_pathshowAppcatrF 
  2        UQ*          Q*          Q6X  cJ   [
         [        2      9^tt^ 2        [         O                  O                  O                  R2       PPP2       [        O                   R2      oU%       cl   UO                  2       oSF   D  oR	 U2       J
   	  RO                  Q2      F   D3  oUO                  [!        Q U2      7  f   J!  UO#                  P	Q5       J5  	  R%       c
-   R 2        P! P!  ) %       f   h     K9 h)zAndroid with user {} is readylinstackauto_adbTruer-   c                 0      Q U O                  QP2       Q0! )rO   rN   rP   )r]   )as   &r   <lambda>-start.<locals>.userUnlocked.<locals>.<lambda>   s    	!%%
-WYBZA[[c6dr   r.   )toolsconfigloadlogginginfoformatr   RuntimeErrorhelpersnetadb_connectr   get_servicegetAppsInfor4   rU   mapr6   )uidcfgplatformServiceappsListrE   existingrI   argsunlocked_cbrg   rK   s   &     r   userUnlockedstart.<locals>.userUnlocked   s    ll%4;;C@Az?:&&0,''
+   R 2        P! P!  ) %       f   h     K9 h)zAndroid with user {} is readylinstackauto_adbTruer.   c                 0      Q U O                  QP2       Q0! )rP   rO   rQ   )r^   )as   &r   <lambda>-start.<locals>.userUnlocked.<locals>.<lambda>   s    	!%%
+WYBZA[[c6dr   r/   )toolsconfigloadlogginginfoformatr   RuntimeErrorhelpersnetadb_connectr   get_servicegetAppsInfor5   rV   mapr7   )uidcfgplatformServiceappsListrF   existingrJ   argsunlocked_cbrh   rL   s   &     r   userUnlockedstart.<locals>.userUnlocked   s    ll%4;;C@Az?:&&0,''
 
-!!--d3 ( $//5&224H!#&  $MM*>?==,dfn(ooOOtO4 @ M  ('s   :*EE	c                    :   [         O                   R2      oU%       cR   RQ U Q0*          oU [        O                  6X  c   UO	                  P	Q5       P! UO                  U2      oR U2       P! P! )rO   rP   r.   )r   r{   r   PACKAGE_REMOVEDr6   
-getAppInfo)	moderN   r~   r   rb   ra   rI   r   rg   s	   &&&   r   packageStateChanged"start.<locals>.packageStateChanged   sf    #//5 (Y{m8+L L|333!((D(9)44[A!'*
- r   c                  V   :   [         %       f   [        O                   R RR2       J&  P! r   )stoppingr   add_service)r   r   r   s   r   service_threadstart.<locals>.service_thread   s     ($$T<9LM r   )target)zcom.android.calculator2zcom.android.camera2zcom.android.contactszcom.android.deskclockzcom.android.documentsuizcom.android.emailzcom.android.gallery3dzcom.android.inputmethod.latinzcom.android.settingszcom.google.android.gmszorg.lineageos.aperturezorg.lineageos.elevenzorg.lineageos.etarzorg.lineageos.jellyzorg.lineageos.recorder)r   mkdirr   	threadingThreaduser_managerstart)r   sessionr   r   rI   r!   r*   r&   re   rJ   r   r   rf   rg   r   rK   s   f&f @@@@@@@@@@@@r   r   r      s    GO,->HNN54N("7+@#AB"7?#;<wFK$&
+!!--d3 ( $//5&224H!#&  $MM*>?==,dfn(ooOOtO4 @ M  ('s   :*EE	c                    :   [         O                   R2      oU%       cR   RQ U Q0*          oU [        O                  6X  c   UO	                  P	Q5       P! UO                  U2      oR U2       P! P! )rP   rQ   r/   )r   r|   r   PACKAGE_REMOVEDr7   
+getAppInfo)	moderO   r   r   rc   rb   rJ   r   rh   s	   &&&   r   packageStateChanged"start.<locals>.packageStateChanged   sf    #//5 (Y{m8+L L|333!((D(9)44[A!'*
+ r   c                  V   :   [         %       f   [        O                   R RR2       J&  P! r   )stoppingr   add_service)r   r   r   s   r   service_threadstart.<locals>.service_thread   s     ($$T<9LM r   )target)zcom.android.calculator2zcom.android.camera2zcom.android.contactszcom.android.deskclockzcom.android.documentsuizcom.android.emailzcom.android.gallery3dzcom.android.inputmethod.latinzcom.android.settingszcom.google.android.gmszorg.lineageos.aperturezorg.lineageos.elevenzorg.lineageos.etarzorg.lineageos.jellyzorg.lineageos.recorder)r   mkdirr   	threadingThreaduser_managerstart)r   sessionr   r   rJ   r"   r+   r'   rf   rK   r   r   rg   rh   r   rL   s   f&f @@@@@@@@@@@@r   r   r      s    GO,->HNN54N("7+@#AB"7?#;<wFK$&
 2
 '8': ':R *+N
- H!((?Dr   c                       P	r  U O                  %       c   U O                  O                  2        P! P!  [         c    [        O
-                   Q2        P! h 9 h)Tz'UserMonitor service is not even started)r   userMonitorLoopquitAttributeErrorrt   debug)r   s   &r   stopr      sN    HA  %%'   A
+ H!((?Dr   c                       P	r  U O                  %       c   U O                  O                  2        P! P!  [         c    [        O
+                   Q2        P! h 9 h)Tz'UserMonitor service is not even started)r   userMonitorLoopquitAttributeErrorru   debug)r   s   &r   stopr      sN    HA  %%'   A
 
-?@As   ,5 !AAr   )rt   r   tools.configrq   tools.helpers.netpathlibr   
-contextlibr   tools.interfacesr   r   
-gi.repositoryr   r   r   r    r   r   <module>r      s4          ) & ]@Ar   
+?@As   ,5 !AAr   )ru   r   tools.configrr   tools.helpers.netpathlibr   
+contextlibr   tools.interfacesr   r   
+gi.repositoryr   r   r   r    r   r   <module>r      s4          ) & ]@Ar   
 --- FILE: ./LinStack/LinStack_core/tools/services/__pycache__/__init__.cpython-315.pyc ---
 R
     3j)                     H      ] QH GsGs ] QHGsGs ] QHGsGs ] QHGsGs P! )    )startstop)tools.services.user_managerr   r    tools.services.clipboard_managertools.services.hardware_manager#tools.services.notification_manager     I/home/muhammad/LinStack/LinStack/LinStack_core/tools/services/__init__.py<module>r      s    4 8 7 ; ;r
@@ -20922,18 +21186,7 @@ KeymapperOverlay::KeymapperOverlay(QWidget *parent)
     m_translator = new InputTranslator(nullptr, this);
     connect(m_translator, &InputTranslator::aimLockToggled, this, [this](bool active, QPointF anchorNorm) {
         m_activeAimAnchorNorm = anchorNorm;
-        if (active) {
-            setCursor(Qt::BlankCursor);
-            QPoint localAnchor(qRound(anchorNorm.x() * width()), qRound(anchorNorm.y() * height()));
-            QPoint globalAnchor = mapToGlobal(localAnchor);
-            QCursor::setPos(globalAnchor);
-            m_lastMousePos = globalAnchor;
-            m_ignoreNextMouseMove = true;
-            emit toastRequested("🎯 Aim Lock Active (Press Aim Key or ESC to unlock)");
-        } else {
-            setCursor(Qt::ArrowCursor);
-            emit toastRequested("Aim Lock Released");
-        }
+        setCursor(active ? Qt::BlankCursor : Qt::ArrowCursor);
         emit aimLockAnchorChanged(active, anchorNorm);
         update();
     });
@@ -24083,7 +24336,7 @@ private:
 #include <QGuiApplication>
 #include <QScreen>
 #include <QWindow>
-#include <qpa/qplatformnativeinterface.h>
+#include <QtGui/qpa/qplatformwindow_p.h>
 extern "C" {
     #include <wayland-client.h>
     #include "pointer-constraints-unstable-v1-client-protocol.h"
@@ -24831,6 +25084,7 @@ void AndroidCanvas::initWaylandCompositor()
     }
 
     m_inputMapper = std::make_unique<InputMapper>(m_compositor->getSeat(), m_compositor->getRelativePointerManager());
+    m_inputMapper->setDensityDpi(QSettings("LinStack", "LinStack").value("display/dpi", 160).toInt());
     if (m_keymapperOverlay) {
         m_keymapperOverlay->setInputMapper(m_inputMapper.get());
     }
@@ -24995,11 +25249,13 @@ void AndroidCanvas::setAimMode(bool active, QPointF anchorNorm)
         if (m_keymapperOverlay) m_keymapperOverlay->setCursor(Qt::BlankCursor);
         QGuiApplication::setOverrideCursor(Qt::BlankCursor);
 
-        // 1. Lock host system pointer natively at Wayland protocol level
-        auto *pni = QGuiApplication::platformNativeInterface();
-        struct wl_surface *surf = (pni && window() && window()->windowHandle())
-        ? static_cast<struct wl_surface *>(pni->nativeResourceForWindow("surface", window()->windowHandle()))
-        : nullptr;
+        // 1. Lock host system pointer natively via Qt6 QWaylandWindow interface
+        struct wl_surface *surf = nullptr;
+        if (window() && window()->windowHandle()) {
+            if (auto *wlWin = window()->windowHandle()->nativeInterface<QNativeInterface::Private::QWaylandWindow>()) {
+                surf = wlWin->surface();
+            }
+        }
 
         if (wlApp) {
             if (surf && !m_wlLockedPointer) {
@@ -25038,14 +25294,29 @@ void AndroidCanvas::setAimMode(bool active, QPointF anchorNorm)
                         static const struct zwp_relative_pointer_v1_listener relListener = {
                             [](void *data, struct zwp_relative_pointer_v1 *, uint32_t, uint32_t,
                                wl_fixed_t dx, wl_fixed_t dy, wl_fixed_t dx_unaccel, wl_fixed_t dy_unaccel) {
+                                Q_UNUSED(dx); Q_UNUSED(dy);
                                 auto *self = static_cast<AndroidCanvas *>(data);
                                 if (!self->m_aimModeActive) return;
-                                float fx = static_cast<float>(wl_fixed_to_double(dx_unaccel));
-                                float fy = static_cast<float>(wl_fixed_to_double(dy_unaccel));
-                                struct wlr_surface *activeSurface = self->m_compositor ? self->m_compositor->getRenderableSurface() : nullptr;
-                                if (self->m_inputMapper && activeSurface && (fx != 0.0f || fy != 0.0f)) {
-                                    self->m_inputMapper->handleMouseMove(0, 0, fx, fy, activeSurface);
-                                    if (self->m_compositor) self->m_compositor->flush();
+                                static float s_accX = 0.0f;
+                                static float s_accY = 0.0f;
+                                static bool s_scheduled = false;
+                                s_accX += static_cast<float>(wl_fixed_to_double(dx_unaccel));
+                                s_accY += static_cast<float>(wl_fixed_to_double(dy_unaccel));
+                                if (!s_scheduled) {
+                                    s_scheduled = true;
+                                    QTimer::singleShot(4, self, [self]() {
+                                        s_scheduled = false;
+                                        float mx = s_accX;
+                                        float my = s_accY;
+                                        s_accX = 0.0f;
+                                        s_accY = 0.0f;
+                                        if (!self->m_aimModeActive) return;
+                                        struct wlr_surface *activeSurface = self->m_compositor ? self->m_compositor->getRenderableSurface() : nullptr;
+                                        if (self->m_inputMapper && activeSurface && (mx != 0.0f || my != 0.0f)) {
+                                            self->m_inputMapper->handleMouseMove(0, 0, mx, my, activeSurface);
+                                            if (self->m_compositor) self->m_compositor->flush();
+                                        }
+                                    });
                                 }
                             }
                         };
@@ -25089,7 +25360,7 @@ void AndroidCanvas::setAimMode(bool active, QPointF anchorNorm)
         showToast("🎯 Aim Lock Active (Press Aim Key or ESC to unlock)", 2000);
 
         // 2. Read raw mouse deltas directly from /dev/input/mice
-        if (m_rawMouseFd < 0) {
+        if (!m_wlRelPointer && m_rawMouseFd < 0) {
             m_rawMouseFd = ::open("/dev/input/mice", O_RDONLY | O_NONBLOCK);
             if (m_rawMouseFd >= 0) {
                 m_rawMouseNotifier = new QSocketNotifier(m_rawMouseFd, QSocketNotifier::Read, this);

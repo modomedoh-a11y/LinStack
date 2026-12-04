@@ -938,34 +938,71 @@ bool InputMapper::handleMouseMove(int winX, int winY, float deltaX, float deltaY
         return true;
     }
 
-    // 3. Pure 1:1 Linear Aim Lock (Zero Acceleration, Zero Drift, ±10,000px + 450ms Idle Reset)
+    // 3. Instant Single-Slot Re-anchor with Separated Frames & Dynamic TapSlop
     const auto *aim = activeAimNode();
     if (aim && !m_freeLookActive) {
-        float rawDx = deltaX;
-        float rawDy = deltaY;
-        if (rawDx == 0.0f && rawDy == 0.0f) return true;
+        if (deltaX == 0.0f && deltaY == 0.0f) return true;
 
         m_lastAimMoveMs = now;
 
         const float refScale = static_cast<float>(std::max(1, m_viewport.height));
-        float pixelDx = (rawDx * aim->sensitivityX) * (static_cast<float>(m_androidHeight) / refScale);
-        float pixelDy = (rawDy * aim->sensitivityY) * (static_cast<float>(m_androidHeight) / refScale);
+        float pixelDx = (deltaX * aim->sensitivityX) * (static_cast<float>(m_androidHeight) / refScale);
+        float pixelDy = (deltaY * aim->sensitivityY) * (static_cast<float>(m_androidHeight) / refScale);
 
-        const double startX = std::clamp(static_cast<double>(aim->centerX * m_androidWidth), m_androidWidth * 0.55, m_androidWidth * 0.85);
+        const double startX = std::clamp(static_cast<double>(aim->centerX * m_androidWidth), m_androidWidth * 0.65, m_androidWidth * 0.82);
         const double startY = std::clamp(static_cast<double>(aim->centerY * m_androidHeight), m_androidHeight * 0.25, m_androidHeight * 0.75);
+
+        const double slopBreakPx = 20.0 * (static_cast<double>(m_densityDpi) / 160.0);
+        const float minRightX = static_cast<float>(m_androidWidth) * 0.51f;
+        const float maxRightX = static_cast<float>(m_androidWidth) - 8.0f;
+        const float minSafeY  = 8.0f;
+        const float maxSafeY  = static_cast<float>(m_androidHeight) - 8.0f;
 
         if (m_activeAimCameraSlot < 0) {
             m_activeAimCameraSlot = allocateSlot();
-            m_accumAimX = static_cast<float>(startX);
-            m_accumAimY = static_cast<float>(startY);
-            wlr_bridge_seat_touch_notify_down(m_seat, rootSurf, now, m_activeAimCameraSlot, startX, startY);
+            float len = std::hypot(pixelDx, pixelDy);
+            float dirX = (len > 0.001f) ? (pixelDx / len) : 1.0f;
+            float dirY = (len > 0.001f) ? (pixelDy / len) : 0.0f;
+            double primeX = std::clamp(startX - dirX * slopBreakPx, static_cast<double>(minRightX), static_cast<double>(maxRightX));
+            double primeY = std::clamp(startY - dirY * slopBreakPx, static_cast<double>(minSafeY), static_cast<double>(maxSafeY));
+
+            m_accumAimX = std::clamp(static_cast<float>(startX) + pixelDx, minRightX + 1.0f, maxRightX - 1.0f);
+            m_accumAimY = std::clamp(static_cast<float>(startY) + pixelDy, minSafeY + 1.0f, maxSafeY - 1.0f);
+
+            wlr_bridge_seat_touch_notify_down(m_seat, rootSurf, now, m_activeAimCameraSlot, primeX, primeY);
             wlr_bridge_seat_touch_notify_frame(m_seat);
+            wlr_bridge_seat_touch_notify_motion(m_seat, now + 1, m_activeAimCameraSlot, m_accumAimX, m_accumAimY);
+            wlr_bridge_seat_touch_notify_frame(m_seat);
+            return true;
         }
 
-        m_accumAimX += pixelDx;
-        m_accumAimY += pixelDy;
+        float nextX = m_accumAimX + pixelDx;
+        float nextY = m_accumAimY + pixelDy;
 
+        if (nextX <= minRightX || nextX >= maxRightX || nextY <= minSafeY || nextY >= maxSafeY) {
+            // 1. Lift old touch cleanly
+            wlr_bridge_seat_touch_notify_up(m_seat, now, m_activeAimCameraSlot);
+            wlr_bridge_seat_touch_notify_frame(m_seat);
 
+            // 2. Immediately re-touch behind anchor by exact TapSlop and slide to (anchor + pixelDx) in separate frames
+            float len = std::hypot(pixelDx, pixelDy);
+            float dirX = (len > 0.001f) ? (pixelDx / len) : 1.0f;
+            float dirY = (len > 0.001f) ? (pixelDy / len) : 0.0f;
+            double primeX = std::clamp(startX - dirX * slopBreakPx, static_cast<double>(minRightX), static_cast<double>(maxRightX));
+            double primeY = std::clamp(startY - dirY * slopBreakPx, static_cast<double>(minSafeY), static_cast<double>(maxSafeY));
+
+            m_accumAimX = std::clamp(static_cast<float>(startX) + pixelDx, minRightX + 1.0f, maxRightX - 1.0f);
+            m_accumAimY = std::clamp(static_cast<float>(startY) + pixelDy, minSafeY + 1.0f, maxSafeY - 1.0f);
+
+            wlr_bridge_seat_touch_notify_down(m_seat, rootSurf, now + 1, m_activeAimCameraSlot, primeX, primeY);
+            wlr_bridge_seat_touch_notify_frame(m_seat);
+            wlr_bridge_seat_touch_notify_motion(m_seat, now + 2, m_activeAimCameraSlot, m_accumAimX, m_accumAimY);
+            wlr_bridge_seat_touch_notify_frame(m_seat);
+            return true;
+        }
+
+        m_accumAimX = nextX;
+        m_accumAimY = nextY;
         wlr_bridge_seat_touch_notify_motion(m_seat, now, m_activeAimCameraSlot, m_accumAimX, m_accumAimY);
         wlr_bridge_seat_touch_notify_frame(m_seat);
         return true;

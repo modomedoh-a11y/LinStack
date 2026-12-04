@@ -88,18 +88,7 @@ KeymapperOverlay::KeymapperOverlay(QWidget *parent)
     m_translator = new InputTranslator(nullptr, this);
     connect(m_translator, &InputTranslator::aimLockToggled, this, [this](bool active, QPointF anchorNorm) {
         m_activeAimAnchorNorm = anchorNorm;
-        if (active) {
-            setCursor(Qt::BlankCursor);
-            QPoint localAnchor(qRound(anchorNorm.x() * width()), qRound(anchorNorm.y() * height()));
-            QPoint globalAnchor = mapToGlobal(localAnchor);
-            QCursor::setPos(globalAnchor);
-            m_lastMousePos = globalAnchor;
-            m_ignoreNextMouseMove = true;
-            emit toastRequested("🎯 Aim Lock Active (Press Aim Key or ESC to unlock)");
-        } else {
-            setCursor(Qt::ArrowCursor);
-            emit toastRequested("Aim Lock Released");
-        }
+        setCursor(active ? Qt::BlankCursor : Qt::ArrowCursor);
         emit aimLockAnchorChanged(active, anchorNorm);
         update();
     });
