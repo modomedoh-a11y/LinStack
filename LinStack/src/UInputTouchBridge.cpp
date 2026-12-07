@@ -51,6 +51,14 @@ void UInputTouchBridge::closeDevice()
 
 bool UInputTouchBridge::initialize(int screenWidth, int screenHeight)
 {
+    if (m_isReady && m_uinputDev && m_fd >= 0 && m_screenWidth == screenWidth && m_screenHeight == screenHeight) {
+        return true;
+    }
+    if (m_isReady && m_uinputDev && m_fd >= 0) {
+        m_screenWidth = qMax(1, screenWidth);
+        m_screenHeight = qMax(1, screenHeight);
+        return true;
+    }
     closeDevice();
 
     m_screenWidth = screenWidth;
@@ -80,6 +88,7 @@ bool UInputTouchBridge::initialize(int screenWidth, int screenHeight)
     }
 
     libevdev_set_name(m_dev, "LinStack Virtual Multi-Touch (Linstack)");
+    libevdev_enable_property(m_dev, INPUT_PROP_DIRECT);
     libevdev_set_id_bustype(m_dev, BUS_VIRTUAL);
     libevdev_set_id_vendor(m_dev, 0x18D1); // Google
     libevdev_set_id_product(m_dev, 0x0001);
@@ -99,11 +108,12 @@ bool UInputTouchBridge::initialize(int screenWidth, int screenHeight)
     // Absolute axis configuration for multi-touch
     libevdev_enable_event_type(m_dev, EV_ABS);
 
-    struct input_absinfo abs_x = { 0, 0, m_screenWidth, 0, 0, 0 };
-    struct input_absinfo abs_y = { 0, 0, m_screenHeight, 0, 0, 0 };
+    struct input_absinfo abs_x = { 0, 0, 32767, 0, 0, 0 };
+    struct input_absinfo abs_y = { 0, 0, 32767, 0, 0, 0 };
     struct input_absinfo abs_slot = { 0, 0, MAX_SLOTS - 1, 0, 0, 0 };
     struct input_absinfo abs_tracking = { 0, 0, 65535, 0, 0, 0 };
     struct input_absinfo abs_pressure = { 0, 0, 255, 0, 0, 0 };
+    struct input_absinfo abs_major = { 0, 0, 255, 0, 0, 0 };
 
     libevdev_enable_event_code(m_dev, EV_ABS, ABS_X, &abs_x);
     libevdev_enable_event_code(m_dev, EV_ABS, ABS_Y, &abs_y);
@@ -112,6 +122,7 @@ bool UInputTouchBridge::initialize(int screenWidth, int screenHeight)
     libevdev_enable_event_code(m_dev, EV_ABS, ABS_MT_POSITION_X, &abs_x);
     libevdev_enable_event_code(m_dev, EV_ABS, ABS_MT_POSITION_Y, &abs_y);
     libevdev_enable_event_code(m_dev, EV_ABS, ABS_MT_PRESSURE, &abs_pressure);
+    libevdev_enable_event_code(m_dev, EV_ABS, ABS_MT_TOUCH_MAJOR, &abs_major);
 
     int rc = libevdev_uinput_create_from_device(m_dev, m_fd, &m_uinputDev);
     if (rc < 0) {
@@ -139,9 +150,18 @@ void UInputTouchBridge::emitEvent(unsigned int type, unsigned int code, int valu
     }
 }
 
+static inline int mapToUinputX(int x, int screenW) {
+    return qBound(0, static_cast<int>((static_cast<long long>(x) * 32767LL) / qMax(1, screenW)), 32767);
+}
+static inline int mapToUinputY(int y, int screenH) {
+    return qBound(0, static_cast<int>((static_cast<long long>(y) * 32767LL) / qMax(1, screenH)), 32767);
+}
+
 void UInputTouchBridge::touchDown(int slot, int x, int y)
 {
     if (slot < 0 || slot >= MAX_SLOTS) return;
+    int ux = mapToUinputX(x, m_screenWidth);
+    int uy = mapToUinputY(y, m_screenHeight);
 
     m_slots[slot].active = true;
     m_slots[slot].x = x;
@@ -151,13 +171,14 @@ void UInputTouchBridge::touchDown(int slot, int x, int y)
 
     emitEvent(EV_ABS, ABS_MT_SLOT, slot);
     emitEvent(EV_ABS, ABS_MT_TRACKING_ID, m_slots[slot].trackingId);
-    emitEvent(EV_ABS, ABS_MT_POSITION_X, x);
-    emitEvent(EV_ABS, ABS_MT_POSITION_Y, y);
+    emitEvent(EV_ABS, ABS_MT_POSITION_X, ux);
+    emitEvent(EV_ABS, ABS_MT_POSITION_Y, uy);
     emitEvent(EV_ABS, ABS_MT_PRESSURE, 180);
+    emitEvent(EV_ABS, ABS_MT_TOUCH_MAJOR, 12);
     emitEvent(EV_KEY, BTN_TOUCH, 1);
     emitEvent(EV_KEY, BTN_TOOL_FINGER, 1);
-    emitEvent(EV_ABS, ABS_X, x);
-    emitEvent(EV_ABS, ABS_Y, y);
+    emitEvent(EV_ABS, ABS_X, ux);
+    emitEvent(EV_ABS, ABS_Y, uy);
     sync();
 
     emit touchEventInjected(slot, x, y, true);
@@ -170,15 +191,17 @@ void UInputTouchBridge::touchMove(int slot, int x, int y)
         touchDown(slot, x, y);
         return;
     }
+    int ux = mapToUinputX(x, m_screenWidth);
+    int uy = mapToUinputY(y, m_screenHeight);
 
     m_slots[slot].x = x;
     m_slots[slot].y = y;
 
     emitEvent(EV_ABS, ABS_MT_SLOT, slot);
-    emitEvent(EV_ABS, ABS_MT_POSITION_X, x);
-    emitEvent(EV_ABS, ABS_MT_POSITION_Y, y);
-    emitEvent(EV_ABS, ABS_X, x);
-    emitEvent(EV_ABS, ABS_Y, y);
+    emitEvent(EV_ABS, ABS_MT_POSITION_X, ux);
+    emitEvent(EV_ABS, ABS_MT_POSITION_Y, uy);
+    emitEvent(EV_ABS, ABS_X, ux);
+    emitEvent(EV_ABS, ABS_Y, uy);
     sync();
 
     emit touchEventInjected(slot, x, y, true);
@@ -210,6 +233,58 @@ void UInputTouchBridge::touchUp(int slot)
 
     sync();
     emit touchEventInjected(slot, m_slots[slot].x, m_slots[slot].y, false);
+}
+
+
+void UInputTouchBridge::atomicReanchor(int slot, int primeX, int primeY, int targetX, int targetY)
+{
+    if (slot < 0 || slot >= MAX_SLOTS) return;
+    int uPrimeX = mapToUinputX(primeX, m_screenWidth);
+    int uPrimeY = mapToUinputY(primeY, m_screenHeight);
+    int uTargetX = mapToUinputX(targetX, m_screenWidth);
+    int uTargetY = mapToUinputY(targetY, m_screenHeight);
+
+    if (m_slots[slot].active) {
+        m_slots[slot].active = false;
+        emitEvent(EV_ABS, ABS_MT_SLOT, slot);
+        emitEvent(EV_ABS, ABS_MT_TRACKING_ID, -1);
+        bool anyOtherActive = false;
+        for (int i = 0; i < MAX_SLOTS; ++i) {
+            if (m_slots[i].active) { anyOtherActive = true; break; }
+        }
+        if (!anyOtherActive) {
+            emitEvent(EV_KEY, BTN_TOUCH, 0);
+            emitEvent(EV_KEY, BTN_TOOL_FINGER, 0);
+        }
+        sync();
+    }
+
+    m_slots[slot].active = true;
+    m_slots[slot].x = primeX;
+    m_slots[slot].y = primeY;
+    m_slots[slot].trackingId = m_nextTrackingId++;
+    if (m_nextTrackingId > 65530) m_nextTrackingId = 1;
+
+    emitEvent(EV_ABS, ABS_MT_SLOT, slot);
+    emitEvent(EV_ABS, ABS_MT_TRACKING_ID, m_slots[slot].trackingId);
+    emitEvent(EV_ABS, ABS_MT_POSITION_X, uPrimeX);
+    emitEvent(EV_ABS, ABS_MT_POSITION_Y, uPrimeY);
+    emitEvent(EV_ABS, ABS_MT_PRESSURE, 180);
+    emitEvent(EV_ABS, ABS_MT_TOUCH_MAJOR, 12);
+    emitEvent(EV_KEY, BTN_TOUCH, 1);
+    emitEvent(EV_KEY, BTN_TOOL_FINGER, 1);
+    emitEvent(EV_ABS, ABS_X, uPrimeX);
+    emitEvent(EV_ABS, ABS_Y, uPrimeY);
+    sync();
+
+    m_slots[slot].x = targetX;
+    m_slots[slot].y = targetY;
+    emitEvent(EV_ABS, ABS_MT_SLOT, slot);
+    emitEvent(EV_ABS, ABS_MT_POSITION_X, uTargetX);
+    emitEvent(EV_ABS, ABS_MT_POSITION_Y, uTargetY);
+    emitEvent(EV_ABS, ABS_X, uTargetX);
+    emitEvent(EV_ABS, ABS_Y, uTargetY);
+    sync();
 }
 
 void UInputTouchBridge::sendKeyEvent(unsigned int keyCode)

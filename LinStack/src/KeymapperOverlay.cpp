@@ -135,12 +135,13 @@ KeymapperOverlay::KeymapperOverlay(QWidget *parent)
 
 void KeymapperOverlay::setBridge(UInputTouchBridge *bridge)
 {
-    m_bridge = bridge;
+    Q_UNUSED(bridge);
+    m_bridge = nullptr;
     if (m_translator) {
         m_translator->deleteLater();
     }
-    m_translator = new InputTranslator(m_bridge, this);
-    m_translator->setScreenGeometry(width(), height());
+    m_translator = new InputTranslator(nullptr, this);
+    if (auto *ac = qobject_cast<AndroidCanvas*>(parentWidget())) m_translator->setScreenGeometry(ac->baseWidth(), ac->baseHeight());
     connect(m_translator, &InputTranslator::aimLockToggled, this, [this](bool active, QPointF anchorNorm) {
         m_activeAimAnchorNorm = anchorNorm;
         if (active) {
@@ -1020,7 +1021,7 @@ void KeymapperOverlay::syncTranslatorNodes()
 {
     if (m_translator) {
         m_translator->setNodes(m_nodes);
-        m_translator->setScreenGeometry(width(), height());
+        if (auto *ac = qobject_cast<AndroidCanvas*>(parentWidget())) m_translator->setScreenGeometry(ac->baseWidth(), ac->baseHeight());
     }
 
     if (m_inputMapper) {
@@ -1076,6 +1077,7 @@ void KeymapperOverlay::syncTranslatorNodes()
                 aim.sensitivityX = static_cast<float>(node.sensitivityX);
                 aim.sensitivityY = static_cast<float>(node.sensitivityY);
                 aim.acceleration = node.acceleration;
+                aim.tweak = node.tweak;
                 m_inputMapper->addAimNode(aim);
             } else if (node.type == KeyNodeType::FreeLook) {
                 FreeLookConfig fl;
@@ -1431,7 +1433,7 @@ void KeymapperOverlay::resizeEvent(QResizeEvent *event)
     QWidget::resizeEvent(event);
     positionEditorBar();
     if (m_translator) {
-        m_translator->setScreenGeometry(width(), height());
+        if (auto *ac = qobject_cast<AndroidCanvas*>(parentWidget())) m_translator->setScreenGeometry(ac->baseWidth(), ac->baseHeight());
     }
 }
 
@@ -1673,6 +1675,12 @@ void KeymapperOverlay::mouseMoveEvent(QMouseEvent *event)
     } else {
         if (m_translator) {
             if (m_translator->isAimLockActive() || m_translator->isFreeLookActive()) {
+                if (auto *ac = qobject_cast<AndroidCanvas*>(parentWidget())) {
+                    if (ac->isRawMouseActive()) {
+                        event->accept();
+                        return;
+                    }
+                }
 
                 QPoint currentPos = event->position().toPoint();
                 if (!m_ignoreNextMouseMove) {

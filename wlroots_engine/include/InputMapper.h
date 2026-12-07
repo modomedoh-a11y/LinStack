@@ -65,6 +65,7 @@ struct AimLockNodeConfig {
     float sensitivityX = 1.2f;
     float sensitivityY = 1.2f;
     bool acceleration = false;
+    int tweak = 16450;
     float maxSweepRadius = 0.18f;
     int32_t cameraTouchSlot = 1;
     int32_t fireTouchSlot = 2;
@@ -219,8 +220,10 @@ private:
     bool m_isTouching = false;
     int32_t m_activeMouseSlot = -1;
 
-    float m_accumAimX = 0.0f;
-    float m_accumAimY = 0.0f;
+    double m_accumAimX = 0.0;
+    double m_accumAimY = 0.0;
+    double m_subPixelRemX = 0.0;
+    double m_subPixelRemY = 0.0;
     uint32_t m_lastAimMoveMs = 0;
 
     // Burst Tap state
@@ -237,8 +240,8 @@ private:
     int m_activeFreeLookIndex = -1;
     int32_t m_activeFreeLookSlot = -1;
     int32_t m_pendingReleaseFreeLookSlot = -1;
-    float m_accumFreeLookX = 0.0f;
-    float m_accumFreeLookY = 0.0f;
+    double m_accumFreeLookX = 0.0;
+    double m_accumFreeLookY = 0.0;
 
     // Swipe state
     struct ActiveSwipe {

@@ -95,7 +95,7 @@ public:
 
     // Aim Lock Mode (anchored at the AimLock node position, no right-click toggle)
     bool isAimModeActive() const { return m_aimModeActive; }
-    bool isRawMouseActive() const { return m_rawMouseFd >= 0; }
+    bool isRawMouseActive() const { return !m_rawMouseFds.isEmpty() || m_wlRelPointer != nullptr; }
     void setAimMode(bool active, QPointF anchorNorm = QPointF(0.5, 0.5));
 
 signals:
@@ -153,8 +153,8 @@ private:
     bool m_ignoreNextMouseMove = false;
     QPoint m_lastMousePos;
     QPointF m_aimAnchorNorm = QPointF(0.5, 0.5);
-    int m_rawMouseFd = -1;
-    QSocketNotifier *m_rawMouseNotifier = nullptr;
+    QList<int> m_rawMouseFds;
+    QList<QSocketNotifier*> m_rawMouseNotifiers;
     void *m_wlPointerConstraints = nullptr;
     void *m_wlLockedPointer = nullptr;
     void *m_wlRelPointerMgr = nullptr;

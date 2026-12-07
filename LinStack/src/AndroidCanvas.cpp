@@ -66,6 +66,8 @@ extern "C" {
 #undef Unsorted
 
 #include <fcntl.h>
+#include <sys/ioctl.h>
+#include <linux/input.h>
 #include "AndroidCanvas.h"
 #include "KeymapperOverlay.h"
 #include "InputTranslator.h"
@@ -571,6 +573,13 @@ void AndroidCanvas::paintGL()
     if (surfW > 0 && surfH > 0 && (surfW != m_baseWidth || surfH != m_baseHeight)) {
         m_baseWidth = surfW;
         m_baseHeight = surfH;
+        if (m_touchBridge) {
+            m_touchBridge->initialize(m_baseWidth, m_baseHeight);
+        }
+        if (m_keymapperOverlay && m_keymapperOverlay->translator()) {
+            m_keymapperOverlay->translator()->setScreenGeometry(m_baseWidth, m_baseHeight);
+        }
+        updateCanvasGeometry();
         if (m_aspectRatio) {
             m_aspectRatio->setTargetResolution(m_baseWidth, m_baseHeight);
             vp = m_aspectRatio->computeViewport(w, h);
@@ -943,6 +952,9 @@ void AndroidCanvas::setBridge(UInputTouchBridge *bridge)
     m_touchBridge = bridge;
     if (m_keymapperOverlay) {
         m_keymapperOverlay->setBridge(bridge);
+        if (m_keymapperOverlay->translator()) {
+            m_keymapperOverlay->translator()->setScreenGeometry(m_baseWidth, m_baseHeight);
+        }
     }
 }
 
@@ -1007,26 +1019,14 @@ void AndroidCanvas::setAimMode(bool active, QPointF anchorNorm)
                                 Q_UNUSED(dx); Q_UNUSED(dy);
                                 auto *self = static_cast<AndroidCanvas *>(data);
                                 if (!self->m_aimModeActive) return;
-                                static float s_accX = 0.0f;
-                                static float s_accY = 0.0f;
-                                static bool s_scheduled = false;
-                                s_accX += static_cast<float>(wl_fixed_to_double(dx_unaccel));
-                                s_accY += static_cast<float>(wl_fixed_to_double(dy_unaccel));
-                                if (!s_scheduled) {
-                                    s_scheduled = true;
-                                    QTimer::singleShot(4, self, [self]() {
-                                        s_scheduled = false;
-                                        float mx = s_accX;
-                                        float my = s_accY;
-                                        s_accX = 0.0f;
-                                        s_accY = 0.0f;
-                                        if (!self->m_aimModeActive) return;
-                                        struct wlr_surface *activeSurface = self->m_compositor ? self->m_compositor->getRenderableSurface() : nullptr;
-                                        if (self->m_inputMapper && activeSurface && (mx != 0.0f || my != 0.0f)) {
-                                            self->m_inputMapper->handleMouseMove(0, 0, mx, my, activeSurface);
-                                            if (self->m_compositor) self->m_compositor->flush();
-                                        }
-                                    });
+                                const int mx = static_cast<int>(std::lround(wl_fixed_to_double(dx_unaccel)));
+                                const int my = static_cast<int>(std::lround(wl_fixed_to_double(dy_unaccel)));
+                                if (mx != 0 || my != 0) {
+                                    struct wlr_surface *surf = self->m_compositor ? self->m_compositor->getRenderableSurface() : nullptr;
+                                    if (self->m_inputMapper && surf) {
+                                        self->m_inputMapper->handleMouseMove(0, 0, static_cast<float>(mx), static_cast<float>(my), surf);
+                                        self->m_compositor->flush();
+                                    }
                                 }
                             }
                         };
@@ -1037,67 +1037,83 @@ void AndroidCanvas::setAimMode(bool active, QPointF anchorNorm)
                 }
             }
         } else {
-            // Confine pointer inside window via X11 XGrabPointer without grabMouse() so buttons remain clickable
-            if (auto *x11App = qGuiApp->nativeInterface<QNativeInterface::QX11Application>()) {
-                Display *xdpy = x11App->display();
-                WId xwin = window() ? window()->winId() : winId();
-                if (xdpy && xwin) {
-                    XUngrabPointer(xdpy, CurrentTime);
-                    XGrabPointer(
-                        xdpy,
-                        static_cast<Window>(xwin),
-                        True,
-                        PointerMotionMask | ButtonPressMask | ButtonReleaseMask,
-                        GrabModeAsync,
-                        GrabModeAsync,
-                        static_cast<Window>(xwin),
-                        0L,
-                        CurrentTime
-                    );
-                    XFlush(xdpy);
-                }
-            }
-            QPoint localAnchor(
-                m_viewportRect.x() + qRound(m_aimAnchorNorm.x() * m_viewportRect.width()),
-                m_viewportRect.y() + qRound(m_aimAnchorNorm.y() * m_viewportRect.height())
-            );
-            QPoint globalAnchor = mapToGlobal(localAnchor);
-            m_lastMousePos = globalAnchor;
+            QPoint globalCenter = mapToGlobal(rect().center());
+            m_lastMousePos = globalCenter;
             m_ignoreNextMouseMove = true;
-            QCursor::setPos(globalAnchor);
+            QCursor::setPos(globalCenter);
         }
 
         showToast("🎯 Aim Lock Active (Press Aim Key or ESC to unlock)", 2000);
 
-        // 2. Read raw mouse deltas directly from /dev/input/mice
-        if (!m_wlRelPointer && m_rawMouseFd < 0) {
-            m_rawMouseFd = ::open("/dev/input/mice", O_RDONLY | O_NONBLOCK);
-            if (m_rawMouseFd >= 0) {
-                m_rawMouseNotifier = new QSocketNotifier(m_rawMouseFd, QSocketNotifier::Read, this);
-                connect(m_rawMouseNotifier, &QSocketNotifier::activated, this, [this]() {
-                    if (!m_aimModeActive || m_rawMouseFd < 0) return;
-                    static int s_pendingDx = 0;
-                    static int s_pendingDy = 0;
-                    static bool s_flushScheduled = false;
-
-                    signed char packet[3];
-                    while (::read(m_rawMouseFd, packet, sizeof(packet)) == 3) {
-                        s_pendingDx += static_cast<int>(packet[1]);
-                        s_pendingDy -= static_cast<int>(packet[2]);
+        // 2. Read raw hardware mouse deltas directly from /dev/input/event* (evdev EV_REL)
+        if (!m_wlRelPointer && m_rawMouseFds.isEmpty()) {
+            auto scanAndOpenEvdevMice = [&](bool &outPermissionDenied) {
+                outPermissionDenied = false;
+                for (int idx = 0; idx < 64; ++idx) {
+                    QString devPath = QString("/dev/input/event%1").arg(idx);
+                    int fd = ::open(devPath.toUtf8().constData(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+                    if (fd < 0) {
+                        if (errno == EACCES) outPermissionDenied = true;
+                        continue;
                     }
+                    char devName[256] = {0};
+                    ::ioctl(fd, EVIOCGNAME(sizeof(devName)), devName);
+                    if (QString::fromUtf8(devName).contains("LinStack Virtual Multi-Touch")) {
+                        ::close(fd);
+                        continue;
+                    }
+                    unsigned long evBits[(EV_MAX + 7) / 8 / sizeof(unsigned long) + 1] = {0};
+                    unsigned long relBits[(REL_MAX + 7) / 8 / sizeof(unsigned long) + 1] = {0};
+                    auto testBit = [](int bit, const unsigned long *arr) {
+                        return (arr[bit / (sizeof(unsigned long) * 8)] >> (bit % (sizeof(unsigned long) * 8))) & 1UL;
+                    };
+                    if (::ioctl(fd, EVIOCGBIT(0, sizeof(evBits)), evBits) >= 0 && testBit(EV_REL, evBits) &&
+                        ::ioctl(fd, EVIOCGBIT(EV_REL, sizeof(relBits)), relBits) >= 0 &&
+                        testBit(REL_X, relBits) && testBit(REL_Y, relBits)) {
+                        m_rawMouseFds.append(fd);
+                    } else {
+                        ::close(fd);
+                    }
+                }
+            };
 
-                    if (s_pendingDx != 0 || s_pendingDy != 0) {
-                        int dx = s_pendingDx;
-                        int dy = s_pendingDy;
-                        s_pendingDx = 0;
-                        s_pendingDy = 0;
-                        struct wlr_surface *activeSurface = m_compositor ? m_compositor->getRenderableSurface() : nullptr;
-                        if (m_aimModeActive && m_inputMapper && activeSurface) {
-                            m_inputMapper->handleMouseMove(0, 0, dx, dy, activeSurface);
-                            if (m_compositor) m_compositor->flush();
+            bool permDenied = false;
+            scanAndOpenEvdevMice(permDenied);
+
+            if (m_rawMouseFds.isEmpty() && permDenied) {
+                showToast("🔑 Granting Raw Mouse (evdev) permission...", 3000);
+                QProcess permProc;
+                QString fixCmd = R"UDEV(chmod 0666 /dev/input/event* /dev/input/mice /dev/uinput 2>/dev/null; printf 'KERNEL=="event*", SUBSYSTEM=="input", MODE="0666"
+KERNEL=="mice", SUBSYSTEM=="input", MODE="0666"
+KERNEL=="uinput", SUBSYSTEM=="misc", MODE="0666"
+' > /etc/udev/rules.d/99-linstack.rules && udevadm control --reload-rules && udevadm trigger)UDEV";
+                permProc.start("pkexec", QStringList() << "bash" << "-c" << fixCmd);
+                permProc.waitForFinished(15000);
+                scanAndOpenEvdevMice(permDenied);
+            }
+
+            for (int fd : m_rawMouseFds) {
+                auto *notifier = new QSocketNotifier(fd, QSocketNotifier::Read, this);
+                connect(notifier, &QSocketNotifier::activated, this, [this, fd]() {
+                    if (!m_aimModeActive) return;
+                    int dx = 0;
+                    int dy = 0;
+                    struct input_event ev;
+                    while (::read(fd, &ev, sizeof(ev)) == sizeof(ev)) {
+                        if (ev.type == EV_REL) {
+                            if (ev.code == REL_X) dx += ev.value;
+                            else if (ev.code == REL_Y) dy += ev.value;
+                        }
+                    }
+                    if ((dx != 0 || dy != 0) && m_aimModeActive) {
+                        struct wlr_surface *surf = m_compositor ? m_compositor->getRenderableSurface() : nullptr;
+                        if (m_inputMapper && surf) {
+                            m_inputMapper->handleMouseMove(0, 0, static_cast<float>(dx), static_cast<float>(dy), surf);
+                            m_compositor->flush();
                         }
                     }
                 });
+                m_rawMouseNotifiers.append(notifier);
             }
         }
 
@@ -1122,14 +1138,14 @@ void AndroidCanvas::setAimMode(bool active, QPointF anchorNorm)
         while (QGuiApplication::overrideCursor()) {
             QGuiApplication::restoreOverrideCursor();
         }
-        if (m_rawMouseNotifier) {
-            delete m_rawMouseNotifier;
-            m_rawMouseNotifier = nullptr;
+        for (QSocketNotifier *n : m_rawMouseNotifiers) {
+            delete n;
         }
-        if (m_rawMouseFd >= 0) {
-            ::close(m_rawMouseFd);
-            m_rawMouseFd = -1;
+        m_rawMouseNotifiers.clear();
+        for (int fd : m_rawMouseFds) {
+            if (fd >= 0) ::close(fd);
         }
+        m_rawMouseFds.clear();
         setCursor(Qt::ArrowCursor);
         if (window()) window()->setCursor(Qt::ArrowCursor);
         if (m_keymapperOverlay) m_keymapperOverlay->setCursor(Qt::ArrowCursor);
@@ -1149,27 +1165,22 @@ void AndroidCanvas::mousePressEvent(QMouseEvent *event)
     else if (event->button() == Qt::BackButton || event->button() == Qt::XButton1) button = 4;
     else if (event->button() == Qt::ForwardButton || event->button() == Qt::XButton2) button = 5;
 
-    if (m_inputMapper && activeSurface && button > 0) {
-        int surfW = m_baseWidth;
-        int surfH = m_baseHeight;
-        wlr_bridge_surface_get_size(activeSurface, &surfW, &surfH);
-        if (surfW <= 0) surfW = m_baseWidth;
-        if (surfH <= 0) surfH = m_baseHeight;
-        ViewportRect vp{m_viewportRect.x(), m_viewportRect.y(), m_viewportRect.width(), m_viewportRect.height()};
-        m_inputMapper->setGeometry(vp, surfW, surfH);
-
-        if (!isKeymapperVisible() && m_inputMapper->isAimLockActive()) {
-            m_inputMapper->setAimLockActive(false, -1);
+    if (button > 0) {
+        auto *tr = m_keymapperOverlay ? m_keymapperOverlay->translator() : nullptr;
+        if (!isKeymapperVisible() && tr && tr->isAimLockActive()) {
+            tr->setAimLockActive(false, -1);
         }
-
-        if (m_inputMapper->handleMouseDown(button, qRound(event->position().x()), qRound(event->position().y()), activeSurface)) {
-            if (m_compositor) m_compositor->flush();
-            bool nowLocked = m_inputMapper->isAimLockActive() || m_inputMapper->isFreeLookActive();
-            if (isKeymapperVisible() && nowLocked != m_aimModeActive) {
-                QPointF anchor(0.5, 0.5);
-                if (const auto *aim = m_inputMapper->activeAimNode()) anchor = QPointF(aim->centerX, aim->centerY);
-                else if (const auto *fl = m_inputMapper->activeFreeLookNode()) anchor = QPointF(fl->centerX, fl->centerY);
-                setAimMode(nowLocked, anchor);
+        if (isKeymapperVisible() && m_inputMapper && activeSurface) {
+            if (m_inputMapper->handleMouseDown(button, qRound(event->position().x()), qRound(event->position().y()), activeSurface)) {
+                if (m_compositor) m_compositor->flush();
+                event->accept();
+                return;
+            }
+        }
+        if (button == 1 && m_viewportRect.width() > 0 && m_viewportRect.height() > 0) {
+            if (m_inputMapper && activeSurface) {
+                m_inputMapper->handleMouseDown(1, qRound(event->position().x()), qRound(event->position().y()), activeSurface);
+                if (m_compositor) m_compositor->flush();
             }
             event->accept();
             return;
@@ -1183,8 +1194,11 @@ void AndroidCanvas::mouseMoveEvent(QMouseEvent *event)
     struct wlr_surface *activeSurface = m_compositor ? m_compositor->getRenderableSurface() : nullptr;
 
     if (isKeymapperVisible() && m_aimModeActive) {
-        // Ignore Qt mouse events when Wayland Relative Pointer or raw mouse reader is active to prevent double-input or drift
-        if (m_wlRelPointer || m_rawMouseFd >= 0) {
+        if (isRawMouseActive()) {
+            QPoint globalCenter = mapToGlobal(rect().center());
+            if (event->globalPosition().toPoint() != globalCenter) {
+                QCursor::setPos(globalCenter);
+            }
             event->accept();
             return;
         }
@@ -1209,38 +1223,33 @@ void AndroidCanvas::mouseMoveEvent(QMouseEvent *event)
         }
 
         if (m_inputMapper && activeSurface && (dx != 0 || dy != 0)) {
-            m_inputMapper->handleMouseMove(qRound(event->position().x()), qRound(event->position().y()), dx, dy, activeSurface);
+            m_inputMapper->handleMouseMove(qRound(event->position().x()), qRound(event->position().y()), static_cast<float>(dx), static_cast<float>(dy), activeSurface);
             if (m_compositor) m_compositor->flush();
         }
 
-        // Re-center cursor only near window edges to prevent jitter
-        QPoint localPos = event->position().toPoint();
-        const int margin = 90;
-        if (localPos.x() < margin || localPos.x() > width() - margin ||
-            localPos.y() < margin || localPos.y() > height() - margin) {
-            QPoint localAnchor(
-                m_viewportRect.x() + qRound(m_aimAnchorNorm.x() * m_viewportRect.width()),
-                               m_viewportRect.y() + qRound(m_aimAnchorNorm.y() * m_viewportRect.height())
-            );
-        QPoint globalAnchor = mapToGlobal(localAnchor);
-        m_ignoreNextMouseMove = true;
-        QCursor::setPos(globalAnchor);
-            }
+        QPoint globalCenter = mapToGlobal(rect().center());
+        if (currentGlobal != globalCenter) {
+            m_ignoreNextMouseMove = true;
+            QCursor::setPos(globalCenter);
+        }
 
             event->accept();
             return;
     }
 
-    if (isKeymapperVisible() && m_inputMapper && activeSurface && m_inputMapper->isSmartCasting()) {
-        m_inputMapper->handleMouseMove(qRound(event->position().x()), qRound(event->position().y()), 0, 0, activeSurface);
-        if (m_compositor) m_compositor->flush();
+    if (isKeymapperVisible() && m_keymapperOverlay && m_keymapperOverlay->translator() && m_keymapperOverlay->translator()->isSmartCasting()) {
+        double nx = std::clamp((event->position().x() - m_viewportRect.x()) / std::max(1, m_viewportRect.width()), 0.0, 1.0);
+        double ny = std::clamp((event->position().y() - m_viewportRect.y()) / std::max(1, m_viewportRect.height()), 0.0, 1.0);
+        m_keymapperOverlay->translator()->handleMouseMove(0, 0, QPoint(qRound(nx * m_baseWidth), qRound(ny * m_baseHeight)));
         event->accept();
         return;
     }
 
-    if (m_inputMapper && activeSurface && (event->buttons() & Qt::LeftButton)) {
-        m_inputMapper->handleMouseMove(qRound(event->position().x()), qRound(event->position().y()), 0, 0, activeSurface);
-        if (m_compositor) m_compositor->flush();
+    if ((event->buttons() & Qt::LeftButton) && m_viewportRect.width() > 0 && m_viewportRect.height() > 0) {
+        if (m_inputMapper && activeSurface) {
+            m_inputMapper->handleMouseMove(qRound(event->position().x()), qRound(event->position().y()), 0.0f, 0.0f, activeSurface);
+            if (m_compositor) m_compositor->flush();
+        }
         event->accept();
         return;
     }
@@ -1258,18 +1267,19 @@ void AndroidCanvas::mouseReleaseEvent(QMouseEvent *event)
     else if (event->button() == Qt::BackButton || event->button() == Qt::XButton1) button = 4;
     else if (event->button() == Qt::ForwardButton || event->button() == Qt::XButton2) button = 5;
 
-    if (m_inputMapper && activeSurface && button > 0) {
-        if (m_inputMapper->handleMouseUp(button, qRound(event->position().x()), qRound(event->position().y()), activeSurface)) {
-            if (m_compositor) m_compositor->flush();
-            bool nowLocked = m_inputMapper->isAimLockActive() || m_inputMapper->isFreeLookActive();
-            QPointF anchor(0.5, 0.5);
-            if (const auto *aim = m_inputMapper->activeAimNode()) {
-                anchor = QPointF(aim->centerX, aim->centerY);
-            } else if (const auto *fl = m_inputMapper->activeFreeLookNode()) {
-                anchor = QPointF(fl->centerX, fl->centerY);
+    if (button > 0) {
+        auto *tr = m_keymapperOverlay ? m_keymapperOverlay->translator() : nullptr;
+        if (isKeymapperVisible() && m_inputMapper && activeSurface) {
+            if (m_inputMapper->handleMouseUp(button, qRound(event->position().x()), qRound(event->position().y()), activeSurface)) {
+                if (m_compositor) m_compositor->flush();
+                event->accept();
+                return;
             }
-            if (isKeymapperVisible() && (nowLocked != m_aimModeActive || (nowLocked && anchor != m_aimAnchorNorm))) {
-                setAimMode(nowLocked, anchor);
+        }
+        if (button == 1) {
+            if (m_inputMapper && activeSurface) {
+                m_inputMapper->handleMouseUp(1, qRound(event->position().x()), qRound(event->position().y()), activeSurface);
+                if (m_compositor) m_compositor->flush();
             }
             event->accept();
             return;
@@ -1293,23 +1303,14 @@ void AndroidCanvas::keyPressEvent(QKeyEvent *event)
 
     struct wlr_surface *activeSurface = m_compositor ? m_compositor->getRenderableSurface() : nullptr;
     if (isKeymapperVisible()) {
-        if (m_inputMapper && activeSurface) {
-            quint32 scanCode = event->nativeScanCode();
-            if (m_inputMapper->handleScanCodeDown(scanCode, activeSurface)) {
-                if (m_compositor) m_compositor->flush();
-                bool nowLocked = m_inputMapper->isAimLockActive() || m_inputMapper->isFreeLookActive();
-                QPointF anchor(0.5, 0.5);
-                if (const auto *aim = m_inputMapper->activeAimNode()) {
-                    anchor = QPointF(aim->centerX, aim->centerY);
-                } else if (const auto *fl = m_inputMapper->activeFreeLookNode()) {
-                    anchor = QPointF(fl->centerX, fl->centerY);
-                }
-                if (nowLocked != m_aimModeActive || (nowLocked && anchor != m_aimAnchorNorm)) {
-                    setAimMode(nowLocked, anchor);
-                }
-                event->accept();
-                return;
+        quint32 scanCode = event->nativeScanCode();
+        if (m_inputMapper && activeSurface && m_inputMapper->handleScanCodeDown(scanCode, activeSurface)) {
+            if (m_compositor) m_compositor->flush();
+            if (m_keymapperOverlay && m_keymapperOverlay->translator()) {
+                m_keymapperOverlay->translator()->handleScanCodePress(scanCode, event->key());
             }
+            event->accept();
+            return;
         }
     } else {
         if ((event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) ||
@@ -1338,23 +1339,14 @@ void AndroidCanvas::keyReleaseEvent(QKeyEvent *event)
 
     struct wlr_surface *activeSurface = m_compositor ? m_compositor->getRenderableSurface() : nullptr;
     if (isKeymapperVisible()) {
-        if (m_inputMapper && activeSurface) {
-            quint32 scanCode = event->nativeScanCode();
-            if (m_inputMapper->handleScanCodeUp(scanCode, activeSurface)) {
-                if (m_compositor) m_compositor->flush();
-                bool nowLocked = m_inputMapper->isAimLockActive() || m_inputMapper->isFreeLookActive();
-                QPointF anchor(0.5, 0.5);
-                if (const auto *aim = m_inputMapper->activeAimNode()) {
-                    anchor = QPointF(aim->centerX, aim->centerY);
-                } else if (const auto *fl = m_inputMapper->activeFreeLookNode()) {
-                    anchor = QPointF(fl->centerX, fl->centerY);
-                }
-                if (nowLocked != m_aimModeActive || (nowLocked && anchor != m_aimAnchorNorm)) {
-                    setAimMode(nowLocked, anchor);
-                }
-                event->accept();
-                return;
+        quint32 scanCode = event->nativeScanCode();
+        if (m_inputMapper && activeSurface && m_inputMapper->handleScanCodeUp(scanCode, activeSurface)) {
+            if (m_compositor) m_compositor->flush();
+            if (m_keymapperOverlay && m_keymapperOverlay->translator()) {
+                m_keymapperOverlay->translator()->handleScanCodeRelease(scanCode, event->key());
             }
+            event->accept();
+            return;
         }
     } else {
         if ((event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) ||

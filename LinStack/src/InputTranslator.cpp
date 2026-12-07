@@ -93,19 +93,16 @@ void InputTranslator::setAimLockActive(bool active, int nodeIndex)
 
     m_aimLockActive = active;
     m_activeAimIndex = active ? nodeIndex : -1;
-    m_aimSwipeAccumX = 0;
-    m_aimSwipeAccumY = 0;
+    m_aimAccumX = 0.0;
+    m_aimAccumY = 0.0;
+    m_aimSubRemX = 0.0;
+    m_aimSubRemY = 0.0;
+    m_aimPrimed = false;
 
     QPointF anchorNorm(0.5, 0.5);
     if (m_aimLockActive) {
         const auto &aim = m_nodes[m_activeAimIndex];
         anchorNorm = QPointF(aim.relX, aim.relY);
-        int cx = static_cast<int>(aim.relX * m_screenWidth);
-        int cy = static_cast<int>(aim.relY * m_screenHeight);
-        if (m_bridge) {
-            m_bridge->touchDown(1, cx, cy);
-        }
-        emit touchInjected(1, cx, cy, true);
     }
 
     emit aimLockToggled(m_aimLockActive, anchorNorm);
@@ -163,12 +160,9 @@ bool InputTranslator::handleScanCodePress(quint32 scanCode, int fallbackKey)
                 if (!m_freeLookActive) {
                     m_freeLookActive = true;
                     m_freeLookNode = node;
-                    m_freeLookAccumX = 0;
-                    m_freeLookAccumY = 0;
-                    int cx = static_cast<int>(node.relX * m_screenWidth);
-                    int cy = static_cast<int>(node.relY * m_screenHeight);
-                    if (m_bridge) m_bridge->touchDown(6, cx, cy);
-                    emit touchInjected(6, cx, cy, true);
+                    m_freeLookAccumX = 0.0;
+                    m_freeLookAccumY = 0.0;
+                    m_freeLookPrimed = false;
                     emit freeLookToggled(true, QPointF(node.relX, node.relY));
                 }
                 return true;
@@ -420,75 +414,162 @@ bool InputTranslator::handleMouseMove(int deltaX, int deltaY, const QPoint &glob
         return true;
     }
 
-    // 2. Free Look (active only while hold key is pressed)
+    // 2. Free Look via /dev/uinput (Slot 6)
     if (m_freeLookActive) {
-        int cx = static_cast<int>(m_freeLookNode.relX * m_screenWidth);
-        int cy = static_cast<int>(m_freeLookNode.relY * m_screenHeight);
+        if (deltaX == 0 && deltaY == 0) return true;
+        double effDx = static_cast<double>(deltaX) * m_freeLookNode.sensitivityX;
+        double effDy = static_cast<double>(deltaY) * m_freeLookNode.sensitivityY;
+        const double anchorX = std::clamp(m_freeLookNode.relX * m_screenWidth, 40.0, m_screenWidth - 40.0);
+        const double anchorY = std::clamp(m_freeLookNode.relY * m_screenHeight, 40.0, m_screenHeight - 40.0);
+        const double slopPx = 18.0;
+        const double len = std::hypot(effDx, effDy);
+        const double dirX = (len > 1e-5) ? (effDx / len) : 1.0;
+        const double dirY = (len > 1e-5) ? (effDy / len) : 0.0;
 
-        qreal effDx = static_cast<qreal>(deltaX);
-        qreal effDy = static_cast<qreal>(deltaY);
-        if (m_freeLookNode.acceleration) {
-            qreal speed = std::sqrt(effDx * effDx + effDy * effDy);
-            qreal factor = 1.0 + qMin(speed * 0.02, 1.5);
-            effDx *= factor;
-            effDy *= factor;
-        }
-
-        m_freeLookAccumX += static_cast<int>(effDx * m_freeLookNode.sensitivityX);
-        m_freeLookAccumY += static_cast<int>(effDy * m_freeLookNode.sensitivityY);
-
-        const int maxSweep = static_cast<int>(m_freeLookNode.radius > 10 ? m_freeLookNode.radius * 4.0 : 160);
-        int distSq = m_freeLookAccumX * m_freeLookAccumX + m_freeLookAccumY * m_freeLookAccumY;
-
-        if (distSq >= maxSweep * maxSweep) {
-            if (m_bridge) m_bridge->touchUp(6);
-            m_freeLookAccumX = 0;
-            m_freeLookAccumY = 0;
-            if (m_bridge) m_bridge->touchDown(6, cx, cy);
-            emit touchInjected(6, cx, cy, true);
-        } else {
-            int tx = std::clamp(cx + m_freeLookAccumX, 0, m_screenWidth - 1);
-            int ty = std::clamp(cy + m_freeLookAccumY, 0, m_screenHeight - 1);
-            if (m_bridge) m_bridge->touchMove(6, tx, ty);
+        if (!m_freeLookPrimed) {
+            m_freeLookPrimed = true;
+            m_freeLookAccumX = anchorX + effDx;
+            m_freeLookAccumY = anchorY + effDy;
+            int primeX = std::clamp(static_cast<int>(std::round(anchorX - dirX * slopPx)), 4, m_screenWidth - 5);
+            int primeY = std::clamp(static_cast<int>(std::round(anchorY - dirY * slopPx)), 4, m_screenHeight - 5);
+            int tx = std::clamp(static_cast<int>(std::round(m_freeLookAccumX)), 4, m_screenWidth - 5);
+            int ty = std::clamp(static_cast<int>(std::round(m_freeLookAccumY)), 4, m_screenHeight - 5);
+            if (m_bridge) m_bridge->atomicReanchor(6, primeX, primeY, tx, ty);
             emit touchInjected(6, tx, ty, true);
+            return true;
         }
+
+        double nextX = m_freeLookAccumX + effDx;
+        double nextY = m_freeLookAccumY + effDy;
+        if (nextX <= 12.0 || nextX >= m_screenWidth - 12.0 || nextY <= 12.0 || nextY >= m_screenHeight - 12.0) {
+            m_freeLookAccumX = anchorX + effDx;
+            m_freeLookAccumY = anchorY + effDy;
+            int primeX = std::clamp(static_cast<int>(std::round(anchorX - dirX * slopPx)), 4, m_screenWidth - 5);
+            int primeY = std::clamp(static_cast<int>(std::round(anchorY - dirY * slopPx)), 4, m_screenHeight - 5);
+            int tx = std::clamp(static_cast<int>(std::round(m_freeLookAccumX)), 4, m_screenWidth - 5);
+            int ty = std::clamp(static_cast<int>(std::round(m_freeLookAccumY)), 4, m_screenHeight - 5);
+            if (m_bridge) m_bridge->atomicReanchor(6, primeX, primeY, tx, ty);
+            emit touchInjected(6, tx, ty, true);
+            return true;
+        }
+
+        m_freeLookAccumX = nextX;
+        m_freeLookAccumY = nextY;
+        int tx = static_cast<int>(std::round(m_freeLookAccumX));
+        int ty = static_cast<int>(std::round(m_freeLookAccumY));
+        if (m_bridge) m_bridge->touchMove(6, tx, ty);
+        emit touchInjected(6, tx, ty, true);
         return true;
     }
 
-    // 3. Aim Lock (toggle on press)
+    // 3. BlueStacks-Grade Aim Lock via /dev/uinput (Slot 1, Hyperbolic Tweak Damping + Expanded Bounds)
     if (m_aimLockActive && m_activeAimIndex >= 0 && m_activeAimIndex < m_nodes.size()) {
+        if (deltaX == 0 && deltaY == 0) return true;
         const auto &aim = m_nodes[m_activeAimIndex];
-        int cx = static_cast<int>(aim.relX * m_screenWidth);
-        int cy = static_cast<int>(aim.relY * m_screenHeight);
 
-        qreal effDx = static_cast<qreal>(deltaX);
-        qreal effDy = static_cast<qreal>(deltaY);
+        auto resolveTweakDamping = [](int tweak) -> double {
+            if (tweak <= 1) return 0.0;
+            if (tweak == 16450) return 15.0;
+            if (tweak == 21002) return 9.5;
+            if (tweak == 88594) return 11.5;
+            if (tweak % 100000 == 16450) return 14.2;
+            return std::clamp((tweak & 0xFFFF) / 1096.0, 0.0, 30.0);
+        };
 
-        if (aim.acceleration) {
-            qreal speed = std::sqrt(effDx * effDx + effDy * effDy);
-            qreal factor = 1.0 + qMin(speed * 0.02, 1.5);
-            effDx *= factor;
-            effDy *= factor;
+        const double dampingK = resolveTweakDamping(aim.tweak);
+        const bool useTweakCurve = (dampingK > 0.0);
+
+        const double minRightX = m_screenWidth * 0.52;
+        const double maxRightX = m_screenWidth - 10.0;
+        const double minSafeY  = 10.0;
+        const double maxSafeY  = m_screenHeight - 10.0;
+
+        const double anchorX = std::clamp(aim.relX * m_screenWidth, minRightX + 36.0, maxRightX - 36.0);
+        const double anchorY = std::clamp(aim.relY * m_screenHeight, minSafeY + 36.0, maxSafeY - 36.0);
+
+        if (!m_aimPrimed) {
+            m_aimPrimed = true;
+            m_aimAccumX = anchorX;
+            m_aimAccumY = anchorY;
+            if (m_bridge) m_bridge->touchDown(1, static_cast<int>(std::round(anchorX)), static_cast<int>(std::round(anchorY)));
+            emit touchInjected(1, static_cast<int>(std::round(anchorX)), static_cast<int>(std::round(anchorY)), true);
         }
 
-        m_aimSwipeAccumX += static_cast<int>(effDx * aim.sensitivityX);
-        m_aimSwipeAccumY += static_cast<int>(effDy * aim.sensitivityY);
+        double scale = 1.0;
+        if (useTweakCurve) {
+            double distFromStart = std::hypot(m_aimAccumX - anchorX, m_aimAccumY - anchorY);
+            double normDist = distFromStart / std::max(1, m_screenWidth);
+            scale = 1.0 / (1.0 + (dampingK * normDist));
+        }
 
-        const int maxSweepRadius = static_cast<int>(aim.radius > 10 ? aim.radius * 4.0 : 160);
-        int distSq = m_aimSwipeAccumX * m_aimSwipeAccumX + m_aimSwipeAccumY * m_aimSwipeAccumY;
+        double rawDx = (static_cast<double>(deltaX) * aim.sensitivityX * scale) + m_aimSubRemX;
+        double rawDy = (static_cast<double>(deltaY) * aim.sensitivityY * scale) + m_aimSubRemY;
+        double stepDx = std::trunc(rawDx);
+        double stepDy = std::trunc(rawDy);
+        m_aimSubRemX = rawDx - stepDx;
+        m_aimSubRemY = rawDy - stepDy;
 
-        if (distSq >= maxSweepRadius * maxSweepRadius) {
-            if (m_bridge) m_bridge->touchUp(1);
-            m_aimSwipeAccumX = 0;
-            m_aimSwipeAccumY = 0;
-            if (m_bridge) m_bridge->touchDown(1, cx, cy);
-            emit touchInjected(1, cx, cy, true);
-        } else {
-            int tx = std::clamp(cx + m_aimSwipeAccumX, 0, m_screenWidth - 1);
-            int ty = std::clamp(cy + m_aimSwipeAccumY, 0, m_screenHeight - 1);
+        if (stepDx == 0.0 && stepDy == 0.0) return true;
+
+        if (useTweakCurve) {
+            double nextX = m_aimAccumX + stepDx;
+            double nextY = m_aimAccumY + stepDy;
+            const double edgeMargin = 4.0;
+
+            if (nextX <= edgeMargin || nextX >= (m_screenWidth - edgeMargin) ||
+                nextY <= edgeMargin || nextY >= (m_screenHeight - edgeMargin)) {
+                const double touchSlopPx = 24.0;
+                const double len = std::hypot(stepDx, stepDy);
+                const double dirX = (len > 1e-5) ? (stepDx / len) : 1.0;
+                const double dirY = (len > 1e-5) ? (stepDy / len) : 0.0;
+
+                int primeX = static_cast<int>(std::round(anchorX));
+                int primeY = static_cast<int>(std::round(anchorY));
+                m_aimAccumX = std::clamp(anchorX + dirX * touchSlopPx + stepDx, edgeMargin + 2.0, m_screenWidth - edgeMargin - 2.0);
+                m_aimAccumY = std::clamp(anchorY + dirY * touchSlopPx + stepDy, edgeMargin + 2.0, m_screenHeight - edgeMargin - 2.0);
+                int tx = static_cast<int>(std::round(m_aimAccumX));
+                int ty = static_cast<int>(std::round(m_aimAccumY));
+                if (m_bridge) m_bridge->atomicReanchor(1, primeX, primeY, tx, ty);
+                emit touchInjected(1, tx, ty, true);
+                return true;
+            }
+
+            m_aimAccumX = nextX;
+            m_aimAccumY = nextY;
+            int tx = static_cast<int>(std::round(m_aimAccumX));
+            int ty = static_cast<int>(std::round(m_aimAccumY));
             if (m_bridge) m_bridge->touchMove(1, tx, ty);
             emit touchInjected(1, tx, ty, true);
+            return true;
         }
+
+        // Linear Raw Mode (Tweak 0 / 1) with Auto Re-Anchor
+        const double touchSlopPx = 24.0;
+        const double len = std::hypot(stepDx, stepDy);
+        const double dirX = (len > 1e-5) ? (stepDx / len) : 1.0;
+        const double dirY = (len > 1e-5) ? (stepDy / len) : 0.0;
+
+        double nextX = m_aimAccumX + stepDx;
+        double nextY = m_aimAccumY + stepDy;
+
+        if (nextX <= minRightX || nextX >= maxRightX || nextY <= minSafeY || nextY >= maxSafeY) {
+            int primeX = static_cast<int>(std::round(anchorX));
+            int primeY = static_cast<int>(std::round(anchorY));
+            m_aimAccumX = std::clamp(anchorX + dirX * touchSlopPx + stepDx, minRightX + 2.0, maxRightX - 2.0);
+            m_aimAccumY = std::clamp(anchorY + dirY * touchSlopPx + stepDy, minSafeY + 2.0, maxSafeY - 2.0);
+            int tx = static_cast<int>(std::round(m_aimAccumX));
+            int ty = static_cast<int>(std::round(m_aimAccumY));
+            if (m_bridge) m_bridge->atomicReanchor(1, primeX, primeY, tx, ty);
+            emit touchInjected(1, tx, ty, true);
+            return true;
+        }
+
+        m_aimAccumX = nextX;
+        m_aimAccumY = nextY;
+        int tx = static_cast<int>(std::round(m_aimAccumX));
+        int ty = static_cast<int>(std::round(m_aimAccumY));
+        if (m_bridge) m_bridge->touchMove(1, tx, ty);
+        emit touchInjected(1, tx, ty, true);
         return true;
     }
 

@@ -140,6 +140,10 @@ cat > /etc/udev/rules.d/99-linstack.rules << 'UDEV_EOF'
 KERNEL=="binder*", MODE="0666"
 SUBSYSTEM=="binder", MODE="0666"
 KERNEL=="mice", SUBSYSTEM=="input", MODE="0666"
+KERNEL=="event*", SUBSYSTEM=="input", MODE="0666"
+ENV{ID_INPUT_MOUSE}=="1", SUBSYSTEM=="input", MODE="0666"
+KERNEL=="uinput", SUBSYSTEM=="misc", MODE="0666"
+ATTRS{name}=="LinStack Virtual Multi-Touch (Linstack)", ENV{LIBINPUT_IGNORE_DEVICE}="1"
 UDEV_EOF
 udevadm control --reload-rules 2>/dev/null || true
 udevadm trigger 2>/dev/null || true

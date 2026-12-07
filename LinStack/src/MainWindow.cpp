@@ -441,10 +441,9 @@ void MainWindow::setupUi()
     int configuredDpi = resolveConfiguredDpi();
     qputenv("GRID_UNIT_PX", QByteArray::number(qMax(1, qRound(configuredDpi / 20.0))));
 
-    // Initialize uinput touch bridge for low-latency LinStack input
-    m_uinputBridge = new UInputTouchBridge(this);
-    m_uinputBridge->initialize(androidRes.width(), androidRes.height());
-    m_canvas->setBridge(m_uinputBridge);
+    // uinput disabled temporarily; using pure Wayland Compositor (InputMapper) touch injection
+    m_uinputBridge = nullptr;
+    m_canvas->setBridge(nullptr);
 
     // Lock canvas aspect-ratio to match user screen resolution (e.g. 16:9 or 16:10)
     m_canvas->setBaseResolution(androidRes.width(), androidRes.height());
@@ -900,7 +899,7 @@ void MainWindow::handleSettings()
                 m_canvas->setBaseResolution(targetRes.width(), targetRes.height());
                 adjustWindowToAspectRatio(targetRes.width(), targetRes.height());
                 if (m_uinputBridge) {
-                    m_uinputBridge->initialize(targetRes.width(), targetRes.height());
+                    // uinput disabled temporarily
                 }
                 if (m_service) {
                     m_service->setDesiredResolution(targetRes.width(), targetRes.height());

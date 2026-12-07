@@ -52,6 +52,7 @@ struct KeyBindingNode {
     qreal sensitivityX = 1.2;
     qreal sensitivityY = 1.2;
     bool  acceleration = false;
+    int   tweak = 16450;
     bool  enableFireButton = true;
     qreal fireRelX = 0.82;
     qreal fireRelY = 0.64;
@@ -141,14 +142,18 @@ private:
 
     bool m_aimLockActive = false;
     int  m_activeAimIndex = -1;
-    int  m_aimSwipeAccumX = 0;
-    int  m_aimSwipeAccumY = 0;
+    double m_aimAccumX = 0.0;
+    double m_aimAccumY = 0.0;
+    double m_aimSubRemX = 0.0;
+    double m_aimSubRemY = 0.0;
+    bool   m_aimPrimed = false;
     bool m_firing = false;
 
     bool m_freeLookActive = false;
     KeyBindingNode m_freeLookNode;
-    int m_freeLookAccumX = 0;
-    int m_freeLookAccumY = 0;
+    double m_freeLookAccumX = 0.0;
+    double m_freeLookAccumY = 0.0;
+    bool   m_freeLookPrimed = false;
 
     QMap<quint32, QTimer*> m_burstTimers;
 
