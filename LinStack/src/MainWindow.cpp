@@ -461,11 +461,17 @@ void MainWindow::setupUi()
     int configuredDpi = resolveConfiguredDpi();
     qputenv("GRID_UNIT_PX", QByteArray::number(qMax(1, qRound(configuredDpi / 20.0))));
 
-    // Initialize uinput touch bridge for low-latency LinStack input
-    m_uinputBridge = new UInputTouchBridge(this);
-    m_uinputBridge->initialize(androidRes.width(), androidRes.height());
-    m_canvas->setBridge(m_uinputBridge);
+    // Primary input relies on wlroots; uinput is secondary via Advanced settings
+    bool useUInput = QSettings("LinStack", "LinStack").value("advanced/uinput_bridge_enabled", false).toBool();
+    if (useUInput) {
+        m_uinputBridge = new UInputTouchBridge(this);
+        m_uinputBridge->initialize(androidRes.width(), androidRes.height());
+        m_canvas->setBridge(m_uinputBridge);
+    } else {
+        m_canvas->setBridge(nullptr);
+    }
     if (m_canvas->keymapperOverlay()) {
+        m_canvas->keymapperOverlay()->setInputMapper(m_canvas->inputMapper());
         m_canvas->keymapperOverlay()->attachExternalContainers(m_titleBar->editorSlot(), m_keymapperControlsPanel, nullptr);
     }
 
@@ -923,6 +929,15 @@ void MainWindow::handleSettings()
             if (m_service) {
                 m_service->applyDeviceProfileByName(m_settingsDialog->deviceProfile());
                 m_service->setAdbBridgeEnabled(m_settingsDialog->isAdbBridgeEnabled());
+            }
+            if (m_settingsDialog->isUInputBridgeEnabled()) {
+                if (!m_uinputBridge) m_uinputBridge = new UInputTouchBridge(this);
+                QSize res = m_settingsDialog->baseResolutionSize();
+                m_uinputBridge->initialize(res.width(), res.height());
+                m_canvas->setBridge(m_uinputBridge);
+            } else {
+                m_canvas->setBridge(nullptr);
+                if (m_uinputBridge) m_uinputBridge->closeDevice();
             }
             if (m_settingsDialog->isSharedStorageEnabled()) mountShared(m_settingsDialog->sharedStoragePath(), false); else unmountShared(false);
             // Apply selected display resolution (Native, Preset, or Custom)

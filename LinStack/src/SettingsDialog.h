@@ -38,6 +38,7 @@ public:
     int     dpi()                const;
     QString deviceProfile()      const;
     bool    isAdbBridgeEnabled() const;
+    bool    isUInputBridgeEnabled() const;
     bool    isVsyncEnabled()     const;
     bool    isSharedStorageEnabled() const;
     QString sharedStoragePath()  const;
@@ -113,6 +114,7 @@ private:
 
     // 9. Advanced
     QCheckBox   *m_checkAdbBridge    = nullptr;
+    QCheckBox   *m_checkUInputBridge = nullptr;
     QCheckBox   *m_checkSwiftShader  = nullptr;
     QCheckBox   *m_checkDirectDmaBuf = nullptr;
     QPushButton *m_btnOpenLogs       = nullptr;

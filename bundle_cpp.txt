@@ -6150,6 +6150,14 @@ void AndroidCanvas::keyPressEvent(QKeyEvent *event)
     }
 
     struct wlr_surface *activeSurface = m_compositor ? m_compositor->getRenderableSurface() : nullptr;
+    if (m_inputMapper && activeSurface) {
+        int surfW = m_baseWidth, surfH = m_baseHeight;
+        wlr_bridge_surface_get_size(activeSurface, &surfW, &surfH);
+        if (surfW <= 0) surfW = m_baseWidth;
+        if (surfH <= 0) surfH = m_baseHeight;
+        ViewportRect vp{m_viewportRect.x(), m_viewportRect.y(), m_viewportRect.width(), m_viewportRect.height()};
+        m_inputMapper->setGeometry(vp, surfW, surfH);
+    }
     if (isKeymapperVisible()) {
         if (m_inputMapper && activeSurface) {
             quint32 scanCode = event->nativeScanCode();
@@ -6195,6 +6203,14 @@ void AndroidCanvas::keyReleaseEvent(QKeyEvent *event)
     }
 
     struct wlr_surface *activeSurface = m_compositor ? m_compositor->getRenderableSurface() : nullptr;
+    if (m_inputMapper && activeSurface) {
+        int surfW = m_baseWidth, surfH = m_baseHeight;
+        wlr_bridge_surface_get_size(activeSurface, &surfW, &surfH);
+        if (surfW <= 0) surfW = m_baseWidth;
+        if (surfH <= 0) surfH = m_baseHeight;
+        ViewportRect vp{m_viewportRect.x(), m_viewportRect.y(), m_viewportRect.width(), m_viewportRect.height()};
+        m_inputMapper->setGeometry(vp, surfW, surfH);
+    }
     if (isKeymapperVisible()) {
         if (m_inputMapper && activeSurface) {
             quint32 scanCode = event->nativeScanCode();
@@ -13090,11 +13106,17 @@ void MainWindow::setupUi()
     int configuredDpi = resolveConfiguredDpi();
     qputenv("GRID_UNIT_PX", QByteArray::number(qMax(1, qRound(configuredDpi / 20.0))));
 
-    // Initialize uinput touch bridge for low-latency LinStack input
-    m_uinputBridge = new UInputTouchBridge(this);
-    m_uinputBridge->initialize(androidRes.width(), androidRes.height());
-    m_canvas->setBridge(m_uinputBridge);
+    // Primary input relies on wlroots; uinput is secondary via Advanced settings
+    bool useUInput = QSettings("LinStack", "LinStack").value("advanced/uinput_bridge_enabled", false).toBool();
+    if (useUInput) {
+        m_uinputBridge = new UInputTouchBridge(this);
+        m_uinputBridge->initialize(androidRes.width(), androidRes.height());
+        m_canvas->setBridge(m_uinputBridge);
+    } else {
+        m_canvas->setBridge(nullptr);
+    }
     if (m_canvas->keymapperOverlay()) {
+        m_canvas->keymapperOverlay()->setInputMapper(m_canvas->inputMapper());
         m_canvas->keymapperOverlay()->attachExternalContainers(m_titleBar->editorSlot(), m_keymapperControlsPanel, nullptr);
     }
 
@@ -13552,6 +13574,15 @@ void MainWindow::handleSettings()
             if (m_service) {
                 m_service->applyDeviceProfileByName(m_settingsDialog->deviceProfile());
                 m_service->setAdbBridgeEnabled(m_settingsDialog->isAdbBridgeEnabled());
+            }
+            if (m_settingsDialog->isUInputBridgeEnabled()) {
+                if (!m_uinputBridge) m_uinputBridge = new UInputTouchBridge(this);
+                QSize res = m_settingsDialog->baseResolutionSize();
+                m_uinputBridge->initialize(res.width(), res.height());
+                m_canvas->setBridge(m_uinputBridge);
+            } else {
+                m_canvas->setBridge(nullptr);
+                if (m_uinputBridge) m_uinputBridge->closeDevice();
             }
             if (m_settingsDialog->isSharedStorageEnabled()) mountShared(m_settingsDialog->sharedStoragePath(), false); else unmountShared(false);
             // Apply selected display resolution (Native, Preset, or Custom)
@@ -16210,6 +16241,7 @@ void SettingsDialog::setupUi()
 
         // 9. Advanced
         s.setValue("advanced/adb_bridge_enabled", isAdbBridgeEnabled());
+        s.setValue("advanced/uinput_bridge_enabled", isUInputBridgeEnabled());
         s.setValue("advanced/swiftshader", isSwiftShaderEnabled());
         s.setValue("advanced/direct_dmabuf", m_checkDirectDmaBuf->isChecked());
 
@@ -16779,6 +16811,11 @@ QWidget *SettingsDialog::createAdvancedTab()
     m_checkDirectDmaBuf->setChecked(s.value("advanced/direct_dmabuf", true).toBool());
     containerLayout->addWidget(m_checkDirectDmaBuf);
 
+    m_checkUInputBridge = new QCheckBox("Enable Kernel uinput Virtual Touch Bridge (Secondary / Fallback Input)", containerGroup);
+    m_checkUInputBridge->setChecked(s.value("advanced/uinput_bridge_enabled", false).toBool());
+    m_checkUInputBridge->setToolTip("Primary input uses native wlroots Wayland seat. Enable this only as a secondary fallback.");
+    containerLayout->addWidget(m_checkUInputBridge);
+
     layout->addWidget(containerGroup);
 
     // Diagnostics & Runtime Logs
@@ -16893,6 +16930,11 @@ bool SettingsDialog::isAdbBridgeEnabled() const
     return m_checkAdbBridge ? m_checkAdbBridge->isChecked() : false;
 }
 
+bool SettingsDialog::isUInputBridgeEnabled() const
+{
+    return m_checkUInputBridge ? m_checkUInputBridge->isChecked() : false;
+}
+
 bool SettingsDialog::isVsyncEnabled() const
 {
     return m_checkVsync ? m_checkVsync->isChecked() : true;
@@ -16974,6 +17016,7 @@ public:
     int     dpi()                const;
     QString deviceProfile()      const;
     bool    isAdbBridgeEnabled() const;
+    bool    isUInputBridgeEnabled() const;
     bool    isVsyncEnabled()     const;
     bool    isSharedStorageEnabled() const;
     QString sharedStoragePath()  const;
@@ -17049,6 +17092,7 @@ private:
 
     // 9. Advanced
     QCheckBox   *m_checkAdbBridge    = nullptr;
+    QCheckBox   *m_checkUInputBridge = nullptr;
     QCheckBox   *m_checkSwiftShader  = nullptr;
     QCheckBox   *m_checkDirectDmaBuf = nullptr;
     QPushButton *m_btnOpenLogs       = nullptr;

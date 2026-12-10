@@ -1304,6 +1304,14 @@ void AndroidCanvas::keyPressEvent(QKeyEvent *event)
     }
 
     struct wlr_surface *activeSurface = m_compositor ? m_compositor->getRenderableSurface() : nullptr;
+    if (m_inputMapper && activeSurface) {
+        int surfW = m_baseWidth, surfH = m_baseHeight;
+        wlr_bridge_surface_get_size(activeSurface, &surfW, &surfH);
+        if (surfW <= 0) surfW = m_baseWidth;
+        if (surfH <= 0) surfH = m_baseHeight;
+        ViewportRect vp{m_viewportRect.x(), m_viewportRect.y(), m_viewportRect.width(), m_viewportRect.height()};
+        m_inputMapper->setGeometry(vp, surfW, surfH);
+    }
     if (isKeymapperVisible()) {
         if (m_inputMapper && activeSurface) {
             quint32 scanCode = event->nativeScanCode();
@@ -1349,6 +1357,14 @@ void AndroidCanvas::keyReleaseEvent(QKeyEvent *event)
     }
 
     struct wlr_surface *activeSurface = m_compositor ? m_compositor->getRenderableSurface() : nullptr;
+    if (m_inputMapper && activeSurface) {
+        int surfW = m_baseWidth, surfH = m_baseHeight;
+        wlr_bridge_surface_get_size(activeSurface, &surfW, &surfH);
+        if (surfW <= 0) surfW = m_baseWidth;
+        if (surfH <= 0) surfH = m_baseHeight;
+        ViewportRect vp{m_viewportRect.x(), m_viewportRect.y(), m_viewportRect.width(), m_viewportRect.height()};
+        m_inputMapper->setGeometry(vp, surfW, surfH);
+    }
     if (isKeymapperVisible()) {
         if (m_inputMapper && activeSurface) {
             quint32 scanCode = event->nativeScanCode();
