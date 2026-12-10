@@ -319,6 +319,8 @@ void LinstackService::startSession()
     qputenv("WAYLAND_DISPLAY", "wayland-linstack-0");
     qputenv("LINSTACK_WAYLAND_DISPLAY", "wayland-linstack-0");
     qputenv("XDG_RUNTIME_DIR", runtimeDir.toUtf8());
+    qputenv("PULSE_RUNTIME_PATH", (runtimeDir + "/pulse").toUtf8());
+    QProcess::execute("systemctl", QStringList() << "--user" << "start" << "pipewire-pulse.socket" << "pipewire-pulse.service");
 
     // 1. Ensure container service (linstack-container) is active before setting properties and starting session
     if (QFileInfo::exists("/run/systemd/system")) {
@@ -416,6 +418,7 @@ void LinstackService::startSession()
     // Configure Wayland display for embedded compositor session
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert("XDG_RUNTIME_DIR", runtimeDir);
+    env.insert("PULSE_RUNTIME_PATH", runtimeDir + "/pulse");
     env.insert("WAYLAND_DISPLAY", "wayland-linstack-0");
     env.insert("LINSTACK_WAYLAND_DISPLAY", "wayland-linstack-0");
     m_sessionProcess->setProcessEnvironment(env);
