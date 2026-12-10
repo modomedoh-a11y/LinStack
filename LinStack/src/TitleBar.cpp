@@ -113,12 +113,15 @@ void TitleBar::setupUi()
     layout->addWidget(m_statusText);
 
 
-    m_centerSlot = new QWidget(this);
-    m_centerSlot->setStyleSheet("background: transparent; border: none;");
-    auto *centerLay = new QHBoxLayout(m_centerSlot);
-    centerLay->setContentsMargins(6, 0, 6, 0);
-    centerLay->setSpacing(4);
-    layout->addWidget(m_centerSlot, 1);
+    layout->addStretch(1);
+
+    m_editorSlot = new QWidget(this);
+    m_editorSlot->setStyleSheet("background: transparent; border: none;");
+    auto *edLay = new QHBoxLayout(m_editorSlot);
+    edLay->setContentsMargins(0, 0, 6, 0);
+    edLay->setSpacing(4);
+    m_editorSlot->hide();
+    layout->addWidget(m_editorSlot, 0);
 
     // --- Right Section: Help & Window Controls ---
     // Help Button
@@ -251,7 +254,7 @@ void TitleBar::mousePressEvent(QMouseEvent *event)
             return;
         }
 
-        if (child == nullptr || child == this || child == m_titleLabel || child == m_logoIconLabel || child == m_centerSlot) {
+        if (child == nullptr || child == this || child == m_titleLabel || child == m_logoIconLabel) {
             m_isDragging = true;
             m_dragStartPos = event->globalPosition().toPoint();
             event->accept();
@@ -287,7 +290,7 @@ void TitleBar::mouseDoubleClickEvent(QMouseEvent *event)
 {
     if (event->button() == Qt::LeftButton) {
         QWidget *child = childAt(event->position().toPoint());
-        if (child == nullptr || child == this || child == m_titleLabel || child == m_logoIconLabel || child == m_centerSlot) {
+        if (child == nullptr || child == this || child == m_titleLabel || child == m_logoIconLabel) {
             emit maximizeToggled();
             event->accept();
             return;

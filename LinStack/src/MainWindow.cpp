@@ -466,7 +466,7 @@ void MainWindow::setupUi()
     m_uinputBridge->initialize(androidRes.width(), androidRes.height());
     m_canvas->setBridge(m_uinputBridge);
     if (m_canvas->keymapperOverlay()) {
-        m_canvas->keymapperOverlay()->attachExternalContainers(m_titleBar->centerSlot(), m_keymapperControlsPanel, nullptr);
+        m_canvas->keymapperOverlay()->attachExternalContainers(m_titleBar->editorSlot(), m_keymapperControlsPanel, nullptr);
     }
 
     // Lock canvas aspect-ratio to match user screen resolution (e.g. 16:9 or 16:10)

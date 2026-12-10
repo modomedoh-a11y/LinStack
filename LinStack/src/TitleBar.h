@@ -26,7 +26,7 @@ public:
 
     void setMaximizedState(bool maximized);
     void setEngineStatus(const QString &text, bool active = true);
-    QWidget *centerSlot() const { return m_centerSlot; }
+    QWidget *editorSlot() const { return m_editorSlot; }
 
 signals:
     void minimizeRequested();
@@ -55,7 +55,7 @@ private:
     QLabel *m_versionBadge = nullptr;
     QLabel *m_statusDot = nullptr;
     QLabel *m_statusText = nullptr;
-    QWidget *m_centerSlot = nullptr;
+    QWidget *m_editorSlot = nullptr;
 
     QPushButton *m_helpBtn = nullptr;
     QPushButton *m_minBtn = nullptr;

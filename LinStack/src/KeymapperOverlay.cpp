@@ -342,6 +342,7 @@ void KeymapperOverlay::setupEditorUi()
     "}";
 
     m_editorBar = new QWidget(this);
+    m_editorBar->setObjectName("editorBar");
     m_editorBar->setFixedHeight(44);
     m_editorBar->setStyleSheet(
         "QWidget {"
@@ -1187,15 +1188,10 @@ void KeymapperOverlay::setKeymappingActive(bool active)
         }
         hide();
     } else {
-        setAttribute(Qt::WA_TransparentForMouseEvents, m_mode == Mode::Play);
-        setFocusPolicy(m_mode == Mode::Edit ? Qt::StrongFocus : Qt::NoFocus);
+        setFocusPolicy(Qt::StrongFocus);
         show();
         raise();
-        if (m_mode == Mode::Edit) {
-            setFocus(Qt::OtherFocusReason);
-        } else if (parentWidget()) {
-            parentWidget()->setFocus(Qt::OtherFocusReason);
-        }
+        setFocus(Qt::OtherFocusReason);
     }
     update();
 }
