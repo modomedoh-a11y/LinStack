@@ -61,6 +61,7 @@ public:
 
     void setOverlayOpacity(qreal opacity);
     qreal overlayOpacity() const { return m_opacity; }
+    void attachExternalContainers(QWidget *topDock, QWidget *controlsPanel, QWidget *titleBar);
 
     // Profile Management & Auto-Save/Load
     QString profilesDir() const;
@@ -135,6 +136,12 @@ private:
     // Draggable node settings panel state
     bool    m_isDraggingSettingsPanel = false;
     QPointF m_settingsDragOffset;
+    bool    m_previewingOpacity = false;
+    int     m_capturingDpadDir = -1; // -1: none, 0: Up, 1: Down, 2: Left, 3: Right
+    bool    m_capturingAimSuspend = false;
+    QWidget *m_extTopDock = nullptr;
+    QWidget *m_extControlsPanel = nullptr;
+    QWidget *m_extTitleBar = nullptr;
 
     // Mouse lock state in Play mode (anchored at AimLock or FreeLook node position)
     QPoint  m_lastMousePos;

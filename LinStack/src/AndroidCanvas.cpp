@@ -1133,6 +1133,14 @@ void AndroidCanvas::setAimMode(bool active, QPointF anchorNorm)
         setCursor(Qt::ArrowCursor);
         if (window()) window()->setCursor(Qt::ArrowCursor);
         if (m_keymapperOverlay) m_keymapperOverlay->setCursor(Qt::ArrowCursor);
+
+        // Move cursor to middle of left edge of the right half + 3px right
+        QPoint rightHalfAnchor(
+            m_viewportRect.x() + (m_viewportRect.width() / 2) + 3,
+            m_viewportRect.y() + (m_viewportRect.height() / 2)
+        );
+        QCursor::setPos(mapToGlobal(rightHalfAnchor));
+
         showToast("Aim Lock Released", 1500);
     }
 

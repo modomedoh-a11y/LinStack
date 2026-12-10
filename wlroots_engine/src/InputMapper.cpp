@@ -345,6 +345,15 @@ bool InputMapper::handleScanCodeDown(uint32_t scanCode, struct wlr_surface *surf
             }
             return true;
         }
+        if (m_aimNodes[i].suspendScanCode != 0 && m_aimNodes[i].suspendScanCode == scanCode) {
+            if (m_aimLockActive && m_activeAimIndex == i && !m_aimSuspendedByHold) {
+                m_aimSuspendedByHold = true;
+                m_suspendedAimIndex = i;
+                setAimLockActive(false, -1);
+                m_aimSuspendedByHold = true;
+                return true;
+            }
+        }
     }
 
     if (scanCode == 9) {
@@ -514,6 +523,16 @@ bool InputMapper::handleScanCodeDown(uint32_t scanCode, struct wlr_surface *surf
 bool InputMapper::handleScanCodeUp(uint32_t scanCode, struct wlr_surface *surface) {
     if (scanCode == 0) return false;
     m_heldScanCodes.erase(scanCode);
+
+    if (m_aimSuspendedByHold && m_suspendedAimIndex >= 0 &&
+        m_suspendedAimIndex < static_cast<int>(m_aimNodes.size()) &&
+        m_aimNodes[m_suspendedAimIndex].suspendScanCode == scanCode) {
+        int restoreIdx = m_suspendedAimIndex;
+        m_aimSuspendedByHold = false;
+        m_suspendedAimIndex = -1;
+        setAimLockActive(true, restoreIdx);
+        return true;
+    }
 
     bool handled = false;
     if (scanCode == m_dpad.scanUp || scanCode == m_dpad.scanDown ||
@@ -916,9 +935,9 @@ bool InputMapper::handleMouseMove(int winX, int winY, float deltaX, float deltaY
         float rawDy = deltaY;
         if (rawDx == 0.0f && rawDy == 0.0f) return true;
 
-        const float refScale = static_cast<float>(std::max(1, m_viewport.height));
-        float pixelDx = (rawDx * fl.sensitivityX) * (static_cast<float>(m_androidHeight) / refScale);
-        float pixelDy = (rawDy * fl.sensitivityY) * (static_cast<float>(m_androidHeight) / refScale);
+        const float fixedScale = static_cast<float>(m_androidHeight) / 1080.0f;
+        float pixelDx = (rawDx * fl.sensitivityX) * fixedScale;
+        float pixelDy = (rawDy * fl.sensitivityY) * fixedScale;
 
         const double startX = std::clamp(static_cast<double>(fl.centerX * m_androidWidth), m_androidWidth * 0.05, m_androidWidth * 0.95);
         const double startY = std::clamp(static_cast<double>(fl.centerY * m_androidHeight), m_androidHeight * 0.05, m_androidHeight * 0.95);
@@ -945,9 +964,22 @@ bool InputMapper::handleMouseMove(int winX, int winY, float deltaX, float deltaY
 
         m_lastAimMoveMs = now;
 
-        const float refScale = static_cast<float>(std::max(1, m_viewport.height));
-        float pixelDx = (deltaX * aim->sensitivityX) * (static_cast<float>(m_androidHeight) / refScale);
-        float pixelDy = (deltaY * aim->sensitivityY) * (static_cast<float>(m_androidHeight) / refScale);
+        const float fixedScale = static_cast<float>(m_androidHeight) / 1080.0f;
+        float pixelDx = (deltaX * aim->sensitivityX) * fixedScale;
+        float pixelDy = (deltaY * aim->sensitivityY) * fixedScale;
+
+        // Apply Aim Profile behavior:
+        // 0: Free Fire (snappy vertical drag boost & fast reset)
+        // 1: PUBG Mobile / CODM (smooth 1:1 recoil control)
+        // 2: Standoff 2 (zero-smoothing raw micro-flick response)
+        if (aim->aimProfile == 0) {
+            pixelDy *= 1.15f;
+        } else if (aim->aimProfile == 1) {
+            m_smoothAimDx = (m_smoothAimDx * 0.25f) + (pixelDx * 0.75f);
+            m_smoothAimDy = (m_smoothAimDy * 0.25f) + (pixelDy * 0.75f);
+            pixelDx = m_smoothAimDx;
+            pixelDy = m_smoothAimDy;
+        }
 
         const double startX = std::clamp(static_cast<double>(aim->centerX * m_androidWidth), m_androidWidth * 0.65, m_androidWidth * 0.82);
         const double startY = std::clamp(static_cast<double>(aim->centerY * m_androidHeight), m_androidHeight * 0.25, m_androidHeight * 0.75);

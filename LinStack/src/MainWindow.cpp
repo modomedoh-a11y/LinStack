@@ -21,6 +21,7 @@
 #include "Logger.h"
 #include "Theme.h"
 #include "AspectRatioWindow.h"
+#include "InputMapper.h"
 #include "PathResolver.h"
 
 #include <QVBoxLayout>
@@ -298,11 +299,20 @@ void MainWindow::setupUi()
     mainLayout->setContentsMargins(1, 1, 1, 1);
     mainLayout->setSpacing(0);
 
-    // 1. Top Cyber TitleBar
+    // 1. Top Cyber TitleBar + Keymapper Top Dock Replacement
     m_titleBar = new TitleBar(centralContainer);
     mainLayout->addWidget(m_titleBar);
 
-    // 2. Middle Content Layout: Canvas + Side Toolbar
+    m_keymapperTopDock = new QWidget(centralContainer);
+    m_keymapperTopDock->setFixedHeight(36);
+    m_keymapperTopDock->setStyleSheet("background-color: #111827; border-bottom: 1px solid #10B981;");
+    auto *topDockLay = new QHBoxLayout(m_keymapperTopDock);
+    topDockLay->setContentsMargins(8, 2, 8, 2);
+    topDockLay->setSpacing(4);
+    m_keymapperTopDock->hide();
+    mainLayout->addWidget(m_keymapperTopDock);
+
+    // 2. Middle Content Layout: Canvas + External Controls Panel + Side Toolbar
     auto *contentWidget = new QWidget(centralContainer);
     auto *contentLayout = new QHBoxLayout(contentWidget);
     contentLayout->setContentsMargins(0, 0, 0, 0);
@@ -311,6 +321,16 @@ void MainWindow::setupUi()
     // Center Android Canvas Container
     m_canvas = new AndroidCanvas(contentWidget);
     contentLayout->addWidget(m_canvas, 1);
+
+    // External Keymapper Controls Panel (outside Android viewport)
+    m_keymapperControlsPanel = new QWidget(contentWidget);
+    m_keymapperControlsPanel->setFixedWidth(185);
+    m_keymapperControlsPanel->setStyleSheet("background-color: #0D121D; border-left: 1px solid #1F2937;");
+    auto *extCtrlLay = new QVBoxLayout(m_keymapperControlsPanel);
+    extCtrlLay->setContentsMargins(6, 6, 6, 6);
+    extCtrlLay->setSpacing(4);
+    m_keymapperControlsPanel->hide();
+    contentLayout->addWidget(m_keymapperControlsPanel);
 
     // Right Side Toolbar (MSI App Player layout)
     m_sideToolBar = new SideToolBar(contentWidget);
@@ -445,6 +465,9 @@ void MainWindow::setupUi()
     m_uinputBridge = new UInputTouchBridge(this);
     m_uinputBridge->initialize(androidRes.width(), androidRes.height());
     m_canvas->setBridge(m_uinputBridge);
+    if (m_canvas->keymapperOverlay()) {
+        m_canvas->keymapperOverlay()->attachExternalContainers(m_titleBar->centerSlot(), m_keymapperControlsPanel, nullptr);
+    }
 
     // Lock canvas aspect-ratio to match user screen resolution (e.g. 16:9 or 16:10)
     m_canvas->setBaseResolution(androidRes.width(), androidRes.height());
@@ -676,11 +699,19 @@ void MainWindow::handleKeymapperToggle(bool active)
     if (!active && m_canvas->isAimModeActive()) {
         m_canvas->setAimMode(false);
     }
-    if (!active && m_canvas->keymapperOverlay() && m_canvas->keymapperOverlay()->translator()) {
-        auto *tr = m_canvas->keymapperOverlay()->translator();
-        if (tr->isAimLockActive()) {
-            tr->setAimLockActive(false, -1);
+    if (!active) {
+        if (m_canvas->inputMapper()) {
+            m_canvas->inputMapper()->setAimLockActive(false, -1);
         }
+        if (m_canvas->keymapperOverlay() && m_canvas->keymapperOverlay()->translator()) {
+            auto *tr = m_canvas->keymapperOverlay()->translator();
+            if (tr->isAimLockActive()) {
+                tr->setAimLockActive(false, -1);
+            }
+        }
+        
+        if (m_keymapperControlsPanel) m_keymapperControlsPanel->hide();
+        if (m_titleBar) m_titleBar->show();
     }
 
     m_canvas->setKeymapperVisible(active);
@@ -1025,11 +1056,16 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
         }
     }
 
-    if (!m_resizing && !isMaximized() && !isFullScreen()) {
-        if (event->type() == QEvent::Leave && watched == this) {
+    if (!isMaximized() && !isFullScreen()) {
+        if (event->type() == QEvent::Leave && watched == this && !m_resizing) {
             setCursor(Qt::ArrowCursor);
         } else if (event->type() == QEvent::MouseMove || event->type() == QEvent::HoverMove) {
             QPoint localPos = mapFromGlobal(QCursor::pos());
+            if (m_resizing) {
+                auto *me = static_cast<QMouseEvent *>(event);
+                mouseMoveEvent(me);
+                return true;
+            }
             Qt::Edges edges = rect().contains(localPos) ? calculateEdges(localPos) : Qt::Edges();
             if (edges == Qt::Edges()) {
                 if (cursor().shape() != Qt::ArrowCursor) {
@@ -1037,6 +1073,28 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
                 }
             } else {
                 checkEdgeResize(localPos);
+                if (event->type() == QEvent::MouseMove) {
+                    return true;
+                }
+            }
+        } else if (event->type() == QEvent::MouseButtonPress) {
+            auto *me = static_cast<QMouseEvent *>(event);
+            if (me->button() == Qt::LeftButton) {
+                QPoint localPos = mapFromGlobal(me->globalPosition().toPoint());
+                Qt::Edges edges = rect().contains(localPos) ? calculateEdges(localPos) : Qt::Edges();
+                if (edges != Qt::Edges()) {
+                    m_resizeEdges = edges;
+                    m_resizing = true;
+                    m_dragStartGeometry = geometry();
+                    m_dragStartMousePos = me->globalPosition().toPoint();
+                    return true;
+                }
+            }
+        } else if (event->type() == QEvent::MouseButtonRelease) {
+            auto *me = static_cast<QMouseEvent *>(event);
+            if (m_resizing && me->button() == Qt::LeftButton) {
+                mouseReleaseEvent(me);
+                return true;
             }
         }
     }

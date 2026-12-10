@@ -71,6 +71,8 @@ private:
     Qt::Edges calculateEdges(const QPoint &pos);
 
     TitleBar *m_titleBar = nullptr;
+    QWidget *m_keymapperTopDock = nullptr;
+    QWidget *m_keymapperControlsPanel = nullptr;
     AndroidCanvas *m_canvas = nullptr;
     SideToolBar *m_sideToolBar = nullptr;
     SettingsDialog *m_settingsDialog = nullptr;
