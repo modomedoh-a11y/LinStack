@@ -1056,45 +1056,42 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
         }
     }
 
-    if (!isMaximized() && !isFullScreen()) {
-        if (event->type() == QEvent::Leave && watched == this && !m_resizing) {
-            setCursor(Qt::ArrowCursor);
-        } else if (event->type() == QEvent::MouseMove || event->type() == QEvent::HoverMove) {
-            QPoint localPos = mapFromGlobal(QCursor::pos());
-            if (m_resizing) {
+    if (!isMaximized() && !isFullScreen() && watched && watched->isWidgetType()) {
+        QWidget *w = static_cast<QWidget *>(watched);
+        if ((w == this || w->window() == this) && w != m_canvas && (!m_canvas || !m_canvas->isAncestorOf(w))) {
+            if (event->type() == QEvent::MouseButtonPress) {
                 auto *me = static_cast<QMouseEvent *>(event);
-                mouseMoveEvent(me);
-                return true;
-            }
-            Qt::Edges edges = rect().contains(localPos) ? calculateEdges(localPos) : Qt::Edges();
-            if (edges == Qt::Edges()) {
-                if (cursor().shape() != Qt::ArrowCursor) {
-                    setCursor(Qt::ArrowCursor);
+                if (me->button() == Qt::LeftButton) {
+                    QPoint localPos = mapFromGlobal(me->globalPosition().toPoint());
+                    Qt::Edges edges = rect().contains(localPos) ? calculateEdges(localPos) : Qt::Edges();
+                    if (edges != Qt::Edges()) {
+                        m_resizeEdges = edges;
+                        m_resizing = true;
+                        m_dragStartGeometry = geometry();
+                        m_dragStartMousePos = me->globalPosition().toPoint();
+                        return true;
+                    }
                 }
-            } else {
-                checkEdgeResize(localPos);
-                if (event->type() == QEvent::MouseMove) {
+            } else if (event->type() == QEvent::MouseMove) {
+                if (m_resizing) {
+                    auto *me = static_cast<QMouseEvent *>(event);
+                    mouseMoveEvent(me);
                     return true;
                 }
-            }
-        } else if (event->type() == QEvent::MouseButtonPress) {
-            auto *me = static_cast<QMouseEvent *>(event);
-            if (me->button() == Qt::LeftButton) {
-                QPoint localPos = mapFromGlobal(me->globalPosition().toPoint());
+                QPoint localPos = mapFromGlobal(QCursor::pos());
                 Qt::Edges edges = rect().contains(localPos) ? calculateEdges(localPos) : Qt::Edges();
                 if (edges != Qt::Edges()) {
-                    m_resizeEdges = edges;
-                    m_resizing = true;
-                    m_dragStartGeometry = geometry();
-                    m_dragStartMousePos = me->globalPosition().toPoint();
+                    checkEdgeResize(localPos);
+                    return true;
+                } else if (cursor().shape() != Qt::ArrowCursor && (!m_canvas || !m_canvas->isAimModeActive())) {
+                    setCursor(Qt::ArrowCursor);
+                }
+            } else if (event->type() == QEvent::MouseButtonRelease) {
+                auto *me = static_cast<QMouseEvent *>(event);
+                if (m_resizing && me->button() == Qt::LeftButton) {
+                    mouseReleaseEvent(me);
                     return true;
                 }
-            }
-        } else if (event->type() == QEvent::MouseButtonRelease) {
-            auto *me = static_cast<QMouseEvent *>(event);
-            if (m_resizing && me->button() == Qt::LeftButton) {
-                mouseReleaseEvent(me);
-                return true;
             }
         }
     }

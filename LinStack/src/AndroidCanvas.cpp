@@ -1157,7 +1157,11 @@ void AndroidCanvas::mousePressEvent(QMouseEvent *event)
     else if (event->button() == Qt::BackButton || event->button() == Qt::XButton1) button = 4;
     else if (event->button() == Qt::ForwardButton || event->button() == Qt::XButton2) button = 5;
 
+    if (!activeSurface) {
+        qWarning("[TOUCH_DEBUG] mousePressEvent ignored: activeSurface is NULL!");
+    }
     if (m_inputMapper && activeSurface && button > 0) {
+        updateCanvasGeometry();
         int surfW = m_baseWidth;
         int surfH = m_baseHeight;
         wlr_bridge_surface_get_size(activeSurface, &surfW, &surfH);

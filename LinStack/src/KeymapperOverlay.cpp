@@ -1188,6 +1188,7 @@ void KeymapperOverlay::setKeymappingActive(bool active)
         }
         hide();
     } else {
+        setAttribute(Qt::WA_TransparentForMouseEvents, m_mode == Mode::Play);
         setFocusPolicy(Qt::StrongFocus);
         show();
         raise();

@@ -1873,6 +1873,9 @@ void EmbeddedCompositor::handleRawSurfaceDestroy(struct wlr_surface *surface) {
 }
 
 struct wlr_surface *EmbeddedCompositor::getRenderableSurface() const {
+    if (m_activeSurface && (wlr_bridge_surface_has_buffer(m_activeSurface) || wlr_bridge_surface_get_texture(m_activeSurface))) {
+        return m_activeSurface;
+    }
     struct wlr_surface *bestSurface = nullptr;
     int maxArea = 0;
 
@@ -6000,7 +6003,11 @@ void AndroidCanvas::mousePressEvent(QMouseEvent *event)
     else if (event->button() == Qt::BackButton || event->button() == Qt::XButton1) button = 4;
     else if (event->button() == Qt::ForwardButton || event->button() == Qt::XButton2) button = 5;
 
+    if (!activeSurface) {
+        qWarning("[TOUCH_DEBUG] mousePressEvent ignored: activeSurface is NULL!");
+    }
     if (m_inputMapper && activeSurface && button > 0) {
+        updateCanvasGeometry();
         int surfW = m_baseWidth;
         int surfH = m_baseHeight;
         wlr_bridge_surface_get_size(activeSurface, &surfW, &surfH);
@@ -8815,6 +8822,7 @@ void KeymapperOverlay::setupEditorUi()
     "}";
 
     m_editorBar = new QWidget(this);
+    m_editorBar->setObjectName("editorBar");
     m_editorBar->setFixedHeight(44);
     m_editorBar->setStyleSheet(
         "QWidget {"
@@ -8891,17 +8899,29 @@ void KeymapperOverlay::setupEditorUi()
     m_opacitySlider->setValue(qRound(m_opacity * 100));
     m_opacitySlider->setFixedWidth(95);
     m_opacitySlider->setToolTip("HUD Opacity (0% Transparent - 100% Opaque)");
+    auto *opacitySaveTimer = new QTimer(this);
+    opacitySaveTimer->setSingleShot(true);
+    opacitySaveTimer->setInterval(400);
+    connect(opacitySaveTimer, &QTimer::timeout, this, [this]() {
+        QSettings("LinStack", "Keymapper").setValue("overlayOpacity", m_opacity);
+    });
     connect(m_opacitySlider, &QSlider::sliderPressed, this, [this]() {
         m_previewingOpacity = true;
         update();
     });
-    connect(m_opacitySlider, &QSlider::sliderReleased, this, [this]() {
+    connect(m_opacitySlider, &QSlider::sliderReleased, this, [this, opacitySaveTimer]() {
         m_previewingOpacity = false;
+        opacitySaveTimer->stop();
+        QSettings("LinStack", "Keymapper").setValue("overlayOpacity", m_opacity);
         update();
     });
-    connect(m_opacitySlider, &QSlider::valueChanged, this, [this](int v) {
+    connect(m_opacitySlider, &QSlider::valueChanged, this, [this, opacitySaveTimer](int v) {
         if (m_opacitySlider->isSliderDown()) m_previewingOpacity = true;
-        setOverlayOpacity(v / 100.0);
+        m_opacity = qBound(0.0, v / 100.0, 1.0);
+        if (!m_opacitySlider->isSliderDown()) {
+            opacitySaveTimer->start();
+        }
+        update();
     });
     barLayout->addWidget(m_opacitySlider);
 
@@ -9558,16 +9578,28 @@ void KeymapperOverlay::attachExternalContainers(QWidget *topDock, QWidget *contr
 
     if (m_extTopDock && m_editorBar && m_extTopDock->layout()) {
         m_editorBar->setParent(m_extTopDock);
-        m_editorBar->setFixedHeight(32);
-        m_editorBar->setStyleSheet(m_editorBar->styleSheet().replace("border-radius: 22px;", "border-radius: 6px; border: none; background: transparent;"));
+        m_editorBar->setFixedHeight(28);
+        if (m_editorBar->layout()) {
+            m_editorBar->layout()->setContentsMargins(2, 0, 2, 0);
+            m_editorBar->layout()->setSpacing(3);
+        }
+        if (m_profileCombo) m_profileCombo->setFixedWidth(92);
+        if (m_opacitySlider) m_opacitySlider->setFixedWidth(72);
+        m_editorBar->setStyleSheet(
+            m_editorBar->styleSheet()
+                .replace("border-radius: 22px;", "border-radius: 4px; border: none; background: transparent;")
+                .replace("padding: 3px 8px;", "padding: 2px 5px;")
+        );
         m_extTopDock->layout()->addWidget(m_editorBar);
+        m_editorBar->hide();
     }
     if (m_extControlsPanel && m_catalogPanel && m_extControlsPanel->layout()) {
         m_catalogPanel->setParent(m_extControlsPanel);
         m_catalogPanel->setMinimumWidth(165);
-        m_catalogPanel->setMaximumWidth(200);
+        m_catalogPanel->setMaximumWidth(180);
         m_catalogPanel->setStyleSheet(m_catalogPanel->styleSheet().replace("border-radius: 10px;", "border-radius: 6px; border: none; background: transparent;"));
         m_extControlsPanel->layout()->addWidget(m_catalogPanel);
+        m_catalogPanel->show();
     }
 }
 void KeymapperOverlay::setMode(Mode mode)
@@ -9636,6 +9668,7 @@ void KeymapperOverlay::setKeymappingActive(bool active)
         }
         hide();
     } else {
+        setAttribute(Qt::WA_TransparentForMouseEvents, m_mode == Mode::Play);
         setFocusPolicy(Qt::StrongFocus);
         show();
         raise();
@@ -9647,7 +9680,6 @@ void KeymapperOverlay::setKeymappingActive(bool active)
 void KeymapperOverlay::setOverlayOpacity(qreal opacity)
 {
     m_opacity = qBound(0.0, opacity, 1.0);
-    QSettings("LinStack", "Keymapper").setValue("overlayOpacity", m_opacity);
     update();
 }
 
@@ -10069,11 +10101,11 @@ int KeymapperOverlay::findNodeAt(const QPointF &pos) const
 
 void KeymapperOverlay::positionEditorBar()
 {
-    if (m_editorBar) {
+    if (!m_extTopDock && m_editorBar) {
         m_editorBar->adjustSize();
         m_editorBar->move(qMax(8, (width() - m_editorBar->width()) / 2), 12);
     }
-    if (m_catalogPanel) {
+    if (!m_extControlsPanel && m_catalogPanel) {
         m_catalogPanel->move(width() - m_catalogPanel->width() - 10, 68);
     }
 }
@@ -13063,7 +13095,7 @@ void MainWindow::setupUi()
     m_uinputBridge->initialize(androidRes.width(), androidRes.height());
     m_canvas->setBridge(m_uinputBridge);
     if (m_canvas->keymapperOverlay()) {
-        m_canvas->keymapperOverlay()->attachExternalContainers(m_keymapperTopDock, m_keymapperControlsPanel, m_titleBar);
+        m_canvas->keymapperOverlay()->attachExternalContainers(m_titleBar->editorSlot(), m_keymapperControlsPanel, nullptr);
     }
 
     // Lock canvas aspect-ratio to match user screen resolution (e.g. 16:9 or 16:10)
@@ -13306,7 +13338,7 @@ void MainWindow::handleKeymapperToggle(bool active)
                 tr->setAimLockActive(false, -1);
             }
         }
-        if (m_keymapperTopDock) m_keymapperTopDock->hide();
+        
         if (m_keymapperControlsPanel) m_keymapperControlsPanel->hide();
         if (m_titleBar) m_titleBar->show();
     }
@@ -13653,45 +13685,42 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
         }
     }
 
-    if (!isMaximized() && !isFullScreen()) {
-        if (event->type() == QEvent::Leave && watched == this && !m_resizing) {
-            setCursor(Qt::ArrowCursor);
-        } else if (event->type() == QEvent::MouseMove || event->type() == QEvent::HoverMove) {
-            QPoint localPos = mapFromGlobal(QCursor::pos());
-            if (m_resizing) {
+    if (!isMaximized() && !isFullScreen() && watched && watched->isWidgetType()) {
+        QWidget *w = static_cast<QWidget *>(watched);
+        if ((w == this || w->window() == this) && w != m_canvas && (!m_canvas || !m_canvas->isAncestorOf(w))) {
+            if (event->type() == QEvent::MouseButtonPress) {
                 auto *me = static_cast<QMouseEvent *>(event);
-                mouseMoveEvent(me);
-                return true;
-            }
-            Qt::Edges edges = rect().contains(localPos) ? calculateEdges(localPos) : Qt::Edges();
-            if (edges == Qt::Edges()) {
-                if (cursor().shape() != Qt::ArrowCursor) {
-                    setCursor(Qt::ArrowCursor);
+                if (me->button() == Qt::LeftButton) {
+                    QPoint localPos = mapFromGlobal(me->globalPosition().toPoint());
+                    Qt::Edges edges = rect().contains(localPos) ? calculateEdges(localPos) : Qt::Edges();
+                    if (edges != Qt::Edges()) {
+                        m_resizeEdges = edges;
+                        m_resizing = true;
+                        m_dragStartGeometry = geometry();
+                        m_dragStartMousePos = me->globalPosition().toPoint();
+                        return true;
+                    }
                 }
-            } else {
-                checkEdgeResize(localPos);
-                if (event->type() == QEvent::MouseMove) {
+            } else if (event->type() == QEvent::MouseMove) {
+                if (m_resizing) {
+                    auto *me = static_cast<QMouseEvent *>(event);
+                    mouseMoveEvent(me);
                     return true;
                 }
-            }
-        } else if (event->type() == QEvent::MouseButtonPress) {
-            auto *me = static_cast<QMouseEvent *>(event);
-            if (me->button() == Qt::LeftButton) {
-                QPoint localPos = mapFromGlobal(me->globalPosition().toPoint());
+                QPoint localPos = mapFromGlobal(QCursor::pos());
                 Qt::Edges edges = rect().contains(localPos) ? calculateEdges(localPos) : Qt::Edges();
                 if (edges != Qt::Edges()) {
-                    m_resizeEdges = edges;
-                    m_resizing = true;
-                    m_dragStartGeometry = geometry();
-                    m_dragStartMousePos = me->globalPosition().toPoint();
+                    checkEdgeResize(localPos);
+                    return true;
+                } else if (cursor().shape() != Qt::ArrowCursor && (!m_canvas || !m_canvas->isAimModeActive())) {
+                    setCursor(Qt::ArrowCursor);
+                }
+            } else if (event->type() == QEvent::MouseButtonRelease) {
+                auto *me = static_cast<QMouseEvent *>(event);
+                if (m_resizing && me->button() == Qt::LeftButton) {
+                    mouseReleaseEvent(me);
                     return true;
                 }
-            }
-        } else if (event->type() == QEvent::MouseButtonRelease) {
-            auto *me = static_cast<QMouseEvent *>(event);
-            if (m_resizing && me->button() == Qt::LeftButton) {
-                mouseReleaseEvent(me);
-                return true;
             }
         }
     }
@@ -18361,6 +18390,14 @@ void TitleBar::setupUi()
 
     layout->addStretch(1);
 
+    m_editorSlot = new QWidget(this);
+    m_editorSlot->setStyleSheet("background: transparent; border: none;");
+    auto *edLay = new QHBoxLayout(m_editorSlot);
+    edLay->setContentsMargins(0, 0, 6, 0);
+    edLay->setSpacing(4);
+    m_editorSlot->hide();
+    layout->addWidget(m_editorSlot, 0);
+
     // --- Right Section: Help & Window Controls ---
     // Help Button
     m_helpBtn = new QPushButton(this);
@@ -18566,6 +18603,7 @@ public:
 
     void setMaximizedState(bool maximized);
     void setEngineStatus(const QString &text, bool active = true);
+    QWidget *editorSlot() const { return m_editorSlot; }
 
 signals:
     void minimizeRequested();
@@ -18594,6 +18632,7 @@ private:
     QLabel *m_versionBadge = nullptr;
     QLabel *m_statusDot = nullptr;
     QLabel *m_statusText = nullptr;
+    QWidget *m_editorSlot = nullptr;
 
     QPushButton *m_helpBtn = nullptr;
     QPushButton *m_minBtn = nullptr;

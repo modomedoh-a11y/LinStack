@@ -376,6 +376,9 @@ void EmbeddedCompositor::handleRawSurfaceDestroy(struct wlr_surface *surface) {
 }
 
 struct wlr_surface *EmbeddedCompositor::getRenderableSurface() const {
+    if (m_activeSurface && (wlr_bridge_surface_has_buffer(m_activeSurface) || wlr_bridge_surface_get_texture(m_activeSurface))) {
+        return m_activeSurface;
+    }
     struct wlr_surface *bestSurface = nullptr;
     int maxArea = 0;
 
