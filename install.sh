@@ -167,6 +167,89 @@ else
     echo "The container service will start automatically after first-time initialization via 'LinStack' or 'sudo linstack init'."
 fi
 
+
+# 10. Install SELinux Audio/Mic Policy, Polkit Helper & System-Wide WirePlumber Rule
+cat > /usr/local/bin/linstack-audio-helper << 'AUDIO_EOF'
+#!/bin/bash
+RT_DIR="$1"
+CORE_DIR="$2"
+if command -v checkmodule >/dev/null 2>&1 && command -v semodule_package >/dev/null 2>&1 && command -v semodule >/dev/null 2>&1; then
+  TMP_SE=$(mktemp -d)
+  cat << 'TE_EOF' > "$TMP_SE/linstack_audio.te"
+module linstack_audio 1.0;
+require {
+  type spc_t;
+  type container_t;
+  type unconfined_t;
+  type unconfined_service_t;
+  type user_tmp_t;
+  class unix_stream_socket { connectto read write getattr getopt setopt };
+  class sock_file { read write getattr open };
+  class fd use;
+}
+allow spc_t unconfined_t:unix_stream_socket { connectto read write getattr getopt setopt };
+allow spc_t unconfined_service_t:unix_stream_socket { connectto read write getattr getopt setopt };
+allow spc_t unconfined_t:fd use;
+allow spc_t user_tmp_t:sock_file { read write getattr open };
+allow container_t unconfined_t:unix_stream_socket { connectto read write getattr getopt setopt };
+allow container_t unconfined_service_t:unix_stream_socket { connectto read write getattr getopt setopt };
+allow container_t unconfined_t:fd use;
+allow container_t user_tmp_t:sock_file { read write getattr open };
+TE_EOF
+  checkmodule -M -m -o "$TMP_SE/linstack_audio.mod" "$TMP_SE/linstack_audio.te" && \
+  semodule_package -o "$TMP_SE/linstack_audio.pp" -m "$TMP_SE/linstack_audio.mod" && \
+  semodule -i "$TMP_SE/linstack_audio.pp" 2>/dev/null || true
+  rm -rf "$TMP_SE"
+fi
+if command -v setsebool >/dev/null 2>&1; then
+  setsebool -P container_use_devices 1 virt_sandbox_use_all_caps 1 2>/dev/null || true
+fi
+if [ -n "$RT_DIR" ] && [ -d "$RT_DIR/pulse" ]; then
+  chmod 0755 "$RT_DIR/pulse" 2>/dev/null || true
+  chmod 0666 "$RT_DIR/pulse/native" 2>/dev/null || true
+fi
+AUDIO_EOF
+chmod 0755 /usr/local/bin/linstack-audio-helper
+
+mkdir -p /usr/share/polkit-1/actions
+cat > /usr/share/polkit-1/actions/org.linstack.audio.policy << 'AUDIO_POL_EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://freedesktop.org">
+<policyconfig>
+  <action id="org.linstack.audio.configure">
+    <description>Configure LinStack Low-Latency Audio and Microphone Access</description>
+    <message>One-time authorization to configure LinStack audio and microphone</message>
+    <defaults>
+      <allow_any>yes</allow_any>
+      <allow_inactive>yes</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/bin/linstack-audio-helper</annotate>
+  </action>
+</policyconfig>
+AUDIO_POL_EOF
+chmod 0644 /usr/share/polkit-1/actions/org.linstack.audio.policy
+
+mkdir -p /etc/wireplumber/wireplumber.conf.d
+cat > /etc/wireplumber/wireplumber.conf.d/51-linstack-audio.conf << 'WP_EOF'
+stream.rules = [
+  {
+    matches = [
+      { application.name = "~Waydroid.*" }
+      { node.name = "~.*waydroid.*" }
+    ]
+    actions = {
+      update-props = {
+        application.name = "LinStack"
+        application.icon-name = "linstack"
+        node.description = "LinStack Android Audio & Mic"
+      }
+    }
+  }
+]
+WP_EOF
+
 # 9. Restore SELinux security contexts if SELinux utilities are available (Fedora/RHEL/CentOS)
 if command -v restorecon >/dev/null 2>&1; then
     echo "Applying SELinux security contexts..."
@@ -216,6 +299,7 @@ if command -v update-desktop-database >/dev/null 2>&1; then
     sudo update-desktop-database /usr/share/applications 2>/dev/null || true
 fi
 sudo systemctl daemon-reload
+sudo rm -f /etc/wireplumber/wireplumber.conf.d/51-linstack-audio.conf /usr/local/bin/linstack-audio-helper /usr/share/polkit-1/actions/org.linstack.audio.policy
 sudo rm -rf /opt/linstack
 echo "LinStack has been completely removed."
 EOF

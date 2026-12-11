@@ -336,6 +336,15 @@ bool InputMapper::handleScanCodeDown(uint32_t scanCode, struct wlr_surface *surf
             }
             return true;
         }
+        if (m_aimNodes[i].suspendScanCode != 0 && m_aimNodes[i].suspendScanCode == scanCode) {
+            if (m_aimLockActive && m_activeAimIndex == i && !m_aimSuspendedByHold) {
+                m_aimSuspendedByHold = true;
+                m_suspendedAimIndex = i;
+                setAimLockActive(false, -1);
+                m_aimSuspendedByHold = true;
+                return true;
+            }
+        }
     }
 
     if (scanCode == 9) {
@@ -505,6 +514,16 @@ bool InputMapper::handleScanCodeDown(uint32_t scanCode, struct wlr_surface *surf
 bool InputMapper::handleScanCodeUp(uint32_t scanCode, struct wlr_surface *surface) {
     if (scanCode == 0) return false;
     m_heldScanCodes.erase(scanCode);
+
+    if (m_aimSuspendedByHold && m_suspendedAimIndex >= 0 &&
+        m_suspendedAimIndex < static_cast<int>(m_aimNodes.size()) &&
+        m_aimNodes[m_suspendedAimIndex].suspendScanCode == scanCode) {
+        int restoreIdx = m_suspendedAimIndex;
+        m_aimSuspendedByHold = false;
+        m_suspendedAimIndex = -1;
+        setAimLockActive(true, restoreIdx);
+        return true;
+    }
 
     bool handled = false;
     if (scanCode == m_dpad.scanUp || scanCode == m_dpad.scanDown ||
@@ -900,16 +919,10 @@ bool InputMapper::handleMouseMove(int winX, int winY, float deltaX, float deltaY
         return true;
     }
 
-    // 2. Infinite Unbounded Free Look (1:1 Linear, Zero Acceleration, Zero Drift, No Limits)
+    // 2. Unbounded Free Look with Per-Profile Hyperbolic Damping
     if (m_freeLookActive && m_activeFreeLookIndex >= 0 && m_activeFreeLookIndex < static_cast<int>(m_freeLookNodes.size())) {
         const auto &fl = m_freeLookNodes[m_activeFreeLookIndex];
-        float rawDx = deltaX;
-        float rawDy = deltaY;
-        if (rawDx == 0.0f && rawDy == 0.0f) return true;
-
-        const float refScale = static_cast<float>(std::max(1, m_viewport.height));
-        float pixelDx = (rawDx * fl.sensitivityX) * (static_cast<float>(m_androidHeight) / refScale);
-        float pixelDy = (rawDy * fl.sensitivityY) * (static_cast<float>(m_androidHeight) / refScale);
+        if (deltaX == 0.0f && deltaY == 0.0f) return true;
 
         const double startX = std::clamp(static_cast<double>(fl.centerX * m_androidWidth), m_androidWidth * 0.05, m_androidWidth * 0.95);
         const double startY = std::clamp(static_cast<double>(fl.centerY * m_androidHeight), m_androidHeight * 0.05, m_androidHeight * 0.95);
@@ -922,6 +935,27 @@ bool InputMapper::handleMouseMove(int winX, int winY, float deltaX, float deltaY
             wlr_bridge_seat_touch_notify_frame(m_seat);
         }
 
+        double dampingK = 15.0;
+        if (fl.profile == 1) {
+            dampingK = 0.0;
+        } else if (fl.profile == 2) {
+            dampingK = 8.0;
+        }
+
+        double tweakScaleX = 1.0;
+        if (dampingK > 0.0) {
+            double distXFromStart = std::abs(static_cast<double>(m_accumFreeLookX) - startX);
+            double normDistX = distXFromStart / static_cast<double>(std::max(1, m_androidWidth));
+            tweakScaleX = 1.0 / (1.0 + (dampingK * normDistX));
+        }
+
+        const double refScale = static_cast<double>(std::max(1, m_viewport.height));
+        const double scaleFactor = static_cast<double>(m_androidHeight) / refScale;
+        float pixelDx = static_cast<float>(static_cast<double>(deltaX) * static_cast<double>(fl.sensitivityX) * scaleFactor * tweakScaleX);
+        float pixelDy = static_cast<float>(static_cast<double>(deltaY) * static_cast<double>(fl.sensitivityY) * scaleFactor);
+
+        if (pixelDx == 0.0f && pixelDy == 0.0f) return true;
+
         m_accumFreeLookX += pixelDx;
         m_accumFreeLookY += pixelDy;
         wlr_bridge_seat_touch_notify_motion(m_seat, now, m_activeFreeLookSlot, m_accumFreeLookX, m_accumFreeLookY);
@@ -929,7 +963,7 @@ bool InputMapper::handleMouseMove(int winX, int winY, float deltaX, float deltaY
         return true;
     }
 
-    // 3. Unbounded Wayland Compositor Aim Lock with Hyperbolic Tweak Damping (BlueStacks 16450)
+    // 3. Unbounded Wayland Compositor Aim Lock with Per-Profile + Hyperbolic Tweak Damping
     const auto *aim = activeAimNode();
     if (aim && !m_freeLookActive) {
         if (deltaX == 0.0f && deltaY == 0.0f) return true;
@@ -956,7 +990,18 @@ bool InputMapper::handleMouseMove(int winX, int winY, float deltaX, float deltaY
             wlr_bridge_seat_touch_notify_frame(m_seat);
         }
 
-        const double dampingK = resolveTweakDamping(aim->tweak);
+        // 0: Free Fire (uses tweak damping, default 15.0 for 16450)
+        // 1: PUBG Mobile / CODM (damping = 0.0 -> 1:1 linear)
+        // 2: Standoff 2 (damping = 8.0)
+        double dampingK = 0.0;
+        if (aim->aimProfile == 1) {
+            dampingK = 0.0;
+        } else if (aim->aimProfile == 2) {
+            dampingK = 8.0;
+        } else {
+            dampingK = resolveTweakDamping(aim->tweak);
+        }
+
         double tweakScaleX = 1.0;
         if (dampingK > 0.0) {
             double distXFromStart = std::abs(m_accumAimX - anchorX);

@@ -33,6 +33,7 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QInputDialog>
+#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QSettings>
 #include <QCursor>
@@ -42,34 +43,55 @@
 static QString scanCodeToLabel(quint32 scanCode, int fallbackQtKey = 0)
 {
     switch (scanCode) {
-        case 65: return "SPACE";
-        case 25: return "W";
-        case 38: return "A";
-        case 39: return "S";
-        case 40: return "D";
+        case 10: return "1";
+        case 11: return "2";
+        case 12: return "3";
+        case 13: return "4";
+        case 14: return "5";
+        case 15: return "6";
+        case 16: return "7";
+        case 17: return "8";
+        case 18: return "9";
+        case 19: return "0";
+        case 23: return "TAB";
         case 24: return "Q";
+        case 25: return "W";
         case 26: return "E";
         case 27: return "R";
         case 28: return "T";
+        case 29: return "Y";
+        case 30: return "U";
+        case 31: return "I";
+        case 32: return "O";
+        case 33: return "P";
+        case 37: return "CTRL";
+        case 38: return "A";
+        case 39: return "S";
+        case 40: return "D";
+        case 41: return "F";
+        case 42: return "G";
+        case 43: return "H";
+        case 44: return "J";
+        case 45: return "K";
+        case 46: return "L";
+        case 50: return "SHIFT";
         case 52: return "Z";
         case 53: return "X";
         case 54: return "C";
         case 55: return "V";
         case 56: return "B";
-        case 33: return "F";
-        case 34: return "G";
-        case 50: return "SHIFT";
-        case 37: return "CTRL";
+        case 57: return "N";
+        case 58: return "M";
         case 64: return "ALT";
-        case 23: return "TAB";
+        case 65: return "SPACE";
         case 67: return "F1";
         case 68: return "F2";
         case 69: return "F3";
         case 70: return "F4";
         case 111: return "UP";
-        case 116: return "DOWN";
         case 113: return "LEFT";
         case 114: return "RIGHT";
+        case 116: return "DOWN";
         default: break;
     }
     if (fallbackQtKey != 0) {
@@ -112,16 +134,24 @@ KeymapperOverlay::KeymapperOverlay(QWidget *parent)
     connect(m_translator, &InputTranslator::smartCastAimUpdated, this,
             [this](const QString &id, const QPointF &center, const QPointF &target) {
                 Q_UNUSED(id);
-                m_smartCastCenter = center;
-                m_smartCastTarget = target;
+                qreal refW = width();
+                qreal refH = height();
+                if (auto *ac = qobject_cast<AndroidCanvas *>(parentWidget())) {
+                    if (ac->baseWidth() > 0) refW = ac->baseWidth();
+                    if (ac->baseHeight() > 0) refH = ac->baseHeight();
+                }
+                m_smartCastCenter = QPointF((center.x() / refW) * width(), (center.y() / refH) * height());
+                m_smartCastTarget = QPointF((target.x() / refW) * width(), (target.y() / refH) * height());
                 m_showSmartCastLine = true;
                 update();
             });
 
+    QSettings settings("LinStack", "Keymapper");
+    m_opacity = qBound(0.0, settings.value("overlayOpacity", 0.85).toDouble(), 1.0);
+
     setupEditorUi();
     setupNodeSettingsPanel();
 
-    QSettings settings("LinStack", "Keymapper");
     QString lastProfile = settings.value("lastProfile", "Default").toString();
     refreshProfileList(lastProfile);
     if (!loadProfileByName(lastProfile)) {
@@ -175,8 +205,14 @@ void KeymapperOverlay::setBridge(UInputTouchBridge *bridge)
     connect(m_translator, &InputTranslator::smartCastAimUpdated, this,
             [this](const QString &id, const QPointF &center, const QPointF &target) {
                 Q_UNUSED(id);
-                m_smartCastCenter = center;
-                m_smartCastTarget = target;
+                qreal refW = width();
+                qreal refH = height();
+                if (auto *ac = qobject_cast<AndroidCanvas *>(parentWidget())) {
+                    if (ac->baseWidth() > 0) refW = ac->baseWidth();
+                    if (ac->baseHeight() > 0) refH = ac->baseHeight();
+                }
+                m_smartCastCenter = QPointF((center.x() / refW) * width(), (center.y() / refH) * height());
+                m_smartCastTarget = QPointF((target.x() / refW) * width(), (target.y() / refH) * height());
                 m_showSmartCastLine = true;
                 update();
             });
@@ -328,6 +364,7 @@ void KeymapperOverlay::setupEditorUi()
     "}";
 
     m_editorBar = new QWidget(this);
+    m_editorBar->setObjectName("editorBar");
     m_editorBar->setFixedHeight(44);
     m_editorBar->setStyleSheet(
         "QWidget {"
@@ -400,27 +437,67 @@ void KeymapperOverlay::setupEditorUi()
     barLayout->addWidget(sep1);
 
     m_opacitySlider = new QSlider(Qt::Horizontal, m_editorBar);
-    m_opacitySlider->setRange(20, 100);
-    m_opacitySlider->setValue(static_cast<int>(m_opacity * 100));
+    m_opacitySlider->setRange(0, 100);
+    m_opacitySlider->setValue(qRound(m_opacity * 100));
     m_opacitySlider->setFixedWidth(95);
-    m_opacitySlider->setToolTip("HUD Opacity");
-    connect(m_opacitySlider, &QSlider::valueChanged, this, [this](int v) {
-        setOverlayOpacity(v / 100.0);
+    m_opacitySlider->setToolTip("HUD Opacity (0% Transparent - 100% Opaque)");
+    auto *opacitySaveTimer = new QTimer(this);
+    opacitySaveTimer->setSingleShot(true);
+    opacitySaveTimer->setInterval(400);
+    connect(opacitySaveTimer, &QTimer::timeout, this, [this]() {
+        QSettings("LinStack", "Keymapper").setValue("overlayOpacity", m_opacity);
+    });
+    connect(m_opacitySlider, &QSlider::sliderPressed, this, [this]() {
+        m_previewingOpacity = true;
+        update();
+    });
+    connect(m_opacitySlider, &QSlider::sliderReleased, this, [this, opacitySaveTimer]() {
+        m_previewingOpacity = false;
+        opacitySaveTimer->stop();
+        QSettings("LinStack", "Keymapper").setValue("overlayOpacity", m_opacity);
+        update();
+    });
+    connect(m_opacitySlider, &QSlider::valueChanged, this, [this, opacitySaveTimer](int v) {
+        if (m_opacitySlider->isSliderDown()) m_previewingOpacity = true;
+        m_opacity = qBound(0.0, v / 100.0, 1.0);
+        if (!m_opacitySlider->isSliderDown()) {
+            opacitySaveTimer->start();
+        }
+        update();
     });
     barLayout->addWidget(m_opacitySlider);
 
     m_btnClearAll = new QPushButton("🗑 Clear", m_editorBar);
     connect(m_btnClearAll, &QPushButton::clicked, this, [this]() {
-        m_nodes.clear();
-        m_selectedNodeIndex = -1;
-        updateNodeSettingsPanel();
-        syncTranslatorNodes();
-        update();
+        QMessageBox box(this);
+        box.setWindowTitle("Confirm Clear");
+        box.setText("Are you sure you want to clear all keymapping controls?");
+        box.setStandardButtons(QMessageBox::Yes | QMessageBox::No);
+        box.setDefaultButton(QMessageBox::No);
+        box.setStyleSheet(Theme::cyberEmeraldStyleSheet());
+        if (box.exec() == QMessageBox::Yes) {
+            m_nodes.clear();
+            m_selectedNodeIndex = -1;
+            m_settingsOpen = false;
+            updateNodeSettingsPanel();
+            syncTranslatorNodes();
+            update();
+        }
     });
     barLayout->addWidget(m_btnClearAll);
 
     m_btnReset = new QPushButton("↺ Reset", m_editorBar);
-    connect(m_btnReset, &QPushButton::clicked, this, &KeymapperOverlay::resetToDefaultBinds);
+    connect(m_btnReset, &QPushButton::clicked, this, [this]() {
+        QMessageBox box(this);
+        box.setWindowTitle("Confirm Reset");
+        box.setText("Reset all keybindings to default layout?");
+        box.setStandardButtons(QMessageBox::Yes | QMessageBox::No);
+        box.setDefaultButton(QMessageBox::No);
+        box.setStyleSheet(Theme::cyberEmeraldStyleSheet());
+        if (box.exec() == QMessageBox::Yes) {
+            resetToDefaultBinds();
+        }
+    });
     barLayout->addWidget(m_btnReset);
 
     m_btnToggleMode = new QPushButton("✔ Done", m_editorBar);
@@ -451,7 +528,7 @@ void KeymapperOverlay::setupNodeCatalogPanel()
     "}";
 
     m_catalogPanel = new QWidget(this);
-    m_catalogPanel->setFixedWidth(154);
+    m_catalogPanel->setFixedWidth(114);
     m_catalogPanel->setStyleSheet(
         "QWidget {"
         "  background-color: rgba(11,15,25,225);"
@@ -462,8 +539,8 @@ void KeymapperOverlay::setupNodeCatalogPanel()
     );
 
     auto *panelLayout = new QVBoxLayout(m_catalogPanel);
-    panelLayout->setContentsMargins(6, 8, 6, 8);
-    panelLayout->setSpacing(5);
+    panelLayout->setContentsMargins(4, 6, 4, 6);
+    panelLayout->setSpacing(3);
 
     auto *headerLabel = new QLabel("CONTROLS", m_catalogPanel);
     headerLabel->setStyleSheet("color: #10B981; font-size: 9px; font-weight: 700; letter-spacing: 1px; background: transparent; border: none;");
@@ -474,7 +551,7 @@ void KeymapperOverlay::setupNodeCatalogPanel()
     sep->setStyleSheet("color: #1F2937; background: #1F2937; border: none; max-height: 1px; margin: 2px 0;");
     panelLayout->addWidget(sep);
     // 1. Tap Spot with hover tooltip hint
-    m_btnAddTap = new QPushButton("👆  Tap Spot          ⓘ", m_catalogPanel);
+    m_btnAddTap = new QPushButton("👆 Tap Spot", m_catalogPanel);
     m_btnAddTap->setToolTip("Tip: Click anywhere on an empty spot on the screen to instantly create a Tap button!");
     connect(m_btnAddTap, &QPushButton::clicked, this, [this]() {
         KeyBindingNode tap;
@@ -491,7 +568,7 @@ void KeymapperOverlay::setupNodeCatalogPanel()
     panelLayout->addWidget(m_btnAddTap);
 
     // 2. Burst Tap
-    m_btnAddBurstTap = new QPushButton("🔥  Burst Tap", m_catalogPanel);
+    m_btnAddBurstTap = new QPushButton("🔥 Burst Tap", m_catalogPanel);
     connect(m_btnAddBurstTap, &QPushButton::clicked, this, [this]() {
         KeyBindingNode bt;
         bt.id              = QString("burst_%1").arg(m_nodes.size() + 1);
@@ -508,7 +585,7 @@ void KeymapperOverlay::setupNodeCatalogPanel()
     panelLayout->addWidget(m_btnAddBurstTap);
 
     // 3. D-Pad
-    m_btnAddDpad = new QPushButton("🕹  D-Pad (WASD)", m_catalogPanel);
+    m_btnAddDpad = new QPushButton("🕹 D-Pad", m_catalogPanel);
     connect(m_btnAddDpad, &QPushButton::clicked, this, [this]() {
         KeyBindingNode dpad;
         dpad.id        = "dpad";
@@ -526,7 +603,7 @@ void KeymapperOverlay::setupNodeCatalogPanel()
     panelLayout->addWidget(m_btnAddDpad);
 
     // 4. Aim Lock
-    m_btnAddAim = new QPushButton("🎯  Aim Lock", m_catalogPanel);
+    m_btnAddAim = new QPushButton("🎯 Aim Lock", m_catalogPanel);
     connect(m_btnAddAim, &QPushButton::clicked, this, [this]() {
         int count = 0;
         for (const auto &n : m_nodes) if (n.type == KeyNodeType::AimShoot) count++;
@@ -551,7 +628,7 @@ void KeymapperOverlay::setupNodeCatalogPanel()
     panelLayout->addWidget(m_btnAddAim);
 
     // 5. Free Look (active only while held down)
-    m_btnAddFreeLook = new QPushButton("👁  Free Look", m_catalogPanel);
+    m_btnAddFreeLook = new QPushButton("👁 Free Look", m_catalogPanel);
     connect(m_btnAddFreeLook, &QPushButton::clicked, this, [this]() {
         KeyBindingNode fl;
         fl.id              = QString("freelook_%1").arg(m_nodes.size() + 1);
@@ -568,7 +645,7 @@ void KeymapperOverlay::setupNodeCatalogPanel()
     panelLayout->addWidget(m_btnAddFreeLook);
 
     // 6. Swipe with hover tooltip hint
-    m_btnAddSwipe = new QPushButton("💨  Swipe              ⓘ", m_catalogPanel);
+    m_btnAddSwipe = new QPushButton("💨 Swipe", m_catalogPanel);
     m_btnAddSwipe->setToolTip("Tip: Click and drag anywhere on an empty spot to draw a custom green Swipe path!");
     connect(m_btnAddSwipe, &QPushButton::clicked, this, [this]() {
         KeyBindingNode sw;
@@ -588,7 +665,7 @@ void KeymapperOverlay::setupNodeCatalogPanel()
     panelLayout->addWidget(m_btnAddSwipe);
 
     // 7. Smart Cast
-    m_btnAddSmartCast = new QPushButton("⚡  Smart Cast", m_catalogPanel);
+    m_btnAddSmartCast = new QPushButton("⚡ Smart Cast", m_catalogPanel);
     connect(m_btnAddSmartCast, &QPushButton::clicked, this, [this]() {
         KeyBindingNode sc;
         sc.id              = QString("smart_cast_%1").arg(m_nodes.size() + 1);
@@ -605,7 +682,7 @@ void KeymapperOverlay::setupNodeCatalogPanel()
     panelLayout->addWidget(m_btnAddSmartCast);
 
     // 8. Macro
-    m_btnAddMacro = new QPushButton("⏺  Macro", m_catalogPanel);
+    m_btnAddMacro = new QPushButton("⏺ Macro", m_catalogPanel);
     m_btnAddMacro->setToolTip("Automate multi-action macro script sequence on key press");
     connect(m_btnAddMacro, &QPushButton::clicked, this, [this]() {
         KeyBindingNode macro;
@@ -629,8 +706,8 @@ void KeymapperOverlay::setupNodeCatalogPanel()
 void KeymapperOverlay::setupNodeSettingsPanel()
 {
     m_nodeSettingsPanel = new QWidget(this);
-    m_nodeSettingsPanel->setFixedWidth(290);
-    m_nodeSettingsPanel->setCursor(Qt::OpenHandCursor);
+    m_nodeSettingsPanel->setFixedWidth(285);
+    m_nodeSettingsPanel->setCursor(Qt::ArrowCursor);
     m_nodeSettingsPanel->setStyleSheet(
         "QWidget {"
         "  background-color: rgba(11, 15, 25, 245);"
@@ -690,9 +767,23 @@ void KeymapperOverlay::updateNodeSettingsPanel()
 {
     if (!m_nodeSettingsPanel || !m_settingsBody) return;
 
-    QLayoutItem *item;
-    while ((item = m_settingsBody->takeAt(0)) != nullptr) {
-        if (item->widget()) delete item->widget();
+    m_capturingDpadDir = -1;
+    m_capturingAimSuspend = false;
+
+    while (QLayoutItem *item = m_settingsBody->takeAt(0)) {
+        if (QWidget *w = item->widget()) {
+            w->setParent(nullptr);
+            delete w;
+        }
+        if (QLayout *sub = item->layout()) {
+            while (QLayoutItem *subItem = sub->takeAt(0)) {
+                if (QWidget *sw = subItem->widget()) {
+                    sw->setParent(nullptr);
+                    delete sw;
+                }
+                delete subItem;
+            }
+        }
         delete item;
     }
 
@@ -713,8 +804,8 @@ void KeymapperOverlay::updateNodeSettingsPanel()
         auto *rowX = new QHBoxLayout();
         rowX->addWidget(new QLabel("Sensitivity X:", m_nodeSettingsPanel));
         auto *spinX = new QDoubleSpinBox(m_nodeSettingsPanel);
-        spinX->setRange(0.1, 10.0);
-        spinX->setSingleStep(0.1);
+        spinX->setRange(0.1, 20.0);
+        spinX->setSingleStep(1.0);
         spinX->setValue(node.sensitivityX);
         connect(spinX, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this](double val) {
             if (m_selectedNodeIndex >= 0 && m_selectedNodeIndex < m_nodes.size()) {
@@ -728,8 +819,8 @@ void KeymapperOverlay::updateNodeSettingsPanel()
         auto *rowY = new QHBoxLayout();
         rowY->addWidget(new QLabel("Sensitivity Y:", m_nodeSettingsPanel));
         auto *spinY = new QDoubleSpinBox(m_nodeSettingsPanel);
-        spinY->setRange(0.1, 10.0);
-        spinY->setSingleStep(0.1);
+        spinY->setRange(0.1, 20.0);
+        spinY->setSingleStep(1.0);
         spinY->setValue(node.sensitivityY);
         connect(spinY, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this](double val) {
             if (m_selectedNodeIndex >= 0 && m_selectedNodeIndex < m_nodes.size()) {
@@ -740,15 +831,68 @@ void KeymapperOverlay::updateNodeSettingsPanel()
         rowY->addWidget(spinY);
         m_settingsBody->addLayout(rowY);
 
-        auto *chkAccel = new QCheckBox("Mouse Acceleration (Off = 1:1)", m_nodeSettingsPanel);
-        chkAccel->setChecked(node.acceleration);
-        connect(chkAccel, &QCheckBox::toggled, this, [this](bool checked) {
-            if (m_selectedNodeIndex >= 0 && m_selectedNodeIndex < m_nodes.size()) {
-                m_nodes[m_selectedNodeIndex].acceleration = checked;
-                syncTranslatorNodes();
-            }
-        });
-        m_settingsBody->addWidget(chkAccel);
+        if (node.type == KeyNodeType::AimShoot) {
+            // Profiles Dropdown: Free Fire, PUBG Mobile / CODM, Standoff 2
+            auto *rowProf = new QHBoxLayout();
+            rowProf->addWidget(new QLabel("Profiles:", m_nodeSettingsPanel));
+            auto *comboProf = new QComboBox(m_nodeSettingsPanel);
+            comboProf->setStyleSheet("QComboBox { background: #161F30; color: #00FF66; border: 1px solid #1F2937; border-radius: 4px; padding: 3px 6px; font-weight: 700; }");
+            comboProf->addItem("Free Fire");
+            comboProf->addItem("PUBG Mobile / CODM");
+            comboProf->addItem("Standoff 2");
+            comboProf->setCurrentIndex(qBound(0, node.aimProfile, 2));
+            connect(comboProf, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
+                if (m_selectedNodeIndex >= 0 && m_selectedNodeIndex < m_nodes.size()) {
+                    m_nodes[m_selectedNodeIndex].aimProfile = idx;
+                    syncTranslatorNodes();
+                }
+            });
+            rowProf->addWidget(comboProf, 1);
+            m_settingsBody->addLayout(rowProf);
+
+            // Suspend Key Option (Hold key to temporarily suspend Aim Lock)
+            auto *rowSusp = new QHBoxLayout();
+            rowSusp->addWidget(new QLabel("Suspend:", m_nodeSettingsPanel));
+            QString suspText = (node.suspendScanCode != 0) ? scanCodeToLabel(node.suspendScanCode) : "None";
+            auto *btnSusp = new QPushButton(suspText, m_nodeSettingsPanel);
+            btnSusp->setFixedWidth(135);
+            btnSusp->setStyleSheet("QPushButton { background: #161F30; color: #F59E0B; border: 1px solid #1F2937; border-radius: 4px; padding: 3px 8px; font-weight: 700; }");
+            connect(btnSusp, &QPushButton::clicked, this, [this, btnSusp]() {
+                m_capturingAimSuspend = true;
+                btnSusp->setText("Press key...");
+            });
+            rowSusp->addWidget(btnSusp);
+            m_settingsBody->addLayout(rowSusp);
+        } else if (node.type == KeyNodeType::FreeLook) {
+            auto *rowProf = new QHBoxLayout();
+            rowProf->addWidget(new QLabel("Profiles:", m_nodeSettingsPanel));
+            auto *comboProf = new QComboBox(m_nodeSettingsPanel);
+            comboProf->setStyleSheet("QComboBox { background: #161F30; color: #00FF66; border: 1px solid #1F2937; border-radius: 4px; padding: 3px 6px; font-weight: 700; }");
+            comboProf->addItem("Free Fire");
+            comboProf->addItem("PUBG Mobile / CODM");
+            comboProf->addItem("Standoff 2");
+            comboProf->setCurrentIndex(qBound(0, node.freeLookProfile, 2));
+            connect(comboProf, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
+                if (m_selectedNodeIndex >= 0 && m_selectedNodeIndex < m_nodes.size()) {
+                    m_nodes[m_selectedNodeIndex].freeLookProfile = idx;
+                    syncTranslatorNodes();
+                }
+            });
+            rowProf->addWidget(comboProf, 1);
+            m_settingsBody->addLayout(rowProf);
+        }
+
+        if (node.type == KeyNodeType::FreeLook) {
+            auto *chkAccel = new QCheckBox("Mouse Acceleration (Off = 1:1)", m_nodeSettingsPanel);
+            chkAccel->setChecked(node.acceleration);
+            connect(chkAccel, &QCheckBox::toggled, this, [this](bool checked) {
+                if (m_selectedNodeIndex >= 0 && m_selectedNodeIndex < m_nodes.size()) {
+                    m_nodes[m_selectedNodeIndex].acceleration = checked;
+                    syncTranslatorNodes();
+                }
+            });
+            m_settingsBody->addWidget(chkAccel);
+        }
 
         if (node.type == KeyNodeType::AimShoot) {
             auto *chkFire = new QCheckBox("Enable LMB Fire Button", m_nodeSettingsPanel);
@@ -770,7 +914,7 @@ void KeymapperOverlay::updateNodeSettingsPanel()
         rowRad->addWidget(new QLabel("Size:", m_nodeSettingsPanel));
 
         auto *sliderRad = new QSlider(Qt::Horizontal, m_nodeSettingsPanel);
-        sliderRad->setMinimumWidth(110);
+        sliderRad->setMinimumWidth(100);
         sliderRad->setRange(30, 180);
         sliderRad->setValue(qRound(node.radius));
 
@@ -803,6 +947,24 @@ void KeymapperOverlay::updateNodeSettingsPanel()
         rowRad->addWidget(sliderRad);
         rowRad->addWidget(spinRad);
         m_settingsBody->addLayout(rowRad);
+
+        // Customizable D-Pad Keys (Up, Down, Left, Right)
+        auto addDirRow = [this](const QString &dirLabel, int dirId, quint32 scanCode) {
+            auto *r = new QHBoxLayout();
+            r->addWidget(new QLabel(dirLabel, m_nodeSettingsPanel));
+            auto *btn = new QPushButton(scanCodeToLabel(scanCode), m_nodeSettingsPanel);
+            btn->setStyleSheet("QPushButton { background: #161F30; color: #00FF66; border: 1px solid #1F2937; border-radius: 4px; padding: 3px 8px; font-weight: 700; }");
+            connect(btn, &QPushButton::clicked, this, [this, btn, dirId]() {
+                m_capturingDpadDir = dirId;
+                btn->setText("Press key...");
+            });
+            r->addWidget(btn);
+            m_settingsBody->addLayout(r);
+        };
+        addDirRow("Up Key:", 0, node.scanUp);
+        addDirRow("Down Key:", 1, node.scanDown);
+        addDirRow("Left Key:", 2, node.scanLeft);
+        addDirRow("Right Key:", 3, node.scanRight);
 
     } else if (node.type == KeyNodeType::BurstTap) {
         m_settingsTitle->setText("🔥 Burst Tap Settings");
@@ -885,6 +1047,33 @@ void KeymapperOverlay::updateNodeSettingsPanel()
         rowCast->addWidget(lblCast);
         m_settingsBody->addLayout(rowCast);
 
+        // Tap-Delay Option (act as regular tap for X ms before tracking mouse)
+        auto *chkDelay = new QCheckBox("Initial Tap Hold Before Aiming", m_nodeSettingsPanel);
+        chkDelay->setChecked(node.enableTapDelay);
+        connect(chkDelay, &QCheckBox::toggled, this, [this](bool checked) {
+            if (m_selectedNodeIndex >= 0 && m_selectedNodeIndex < m_nodes.size()) {
+                m_nodes[m_selectedNodeIndex].enableTapDelay = checked;
+                syncTranslatorNodes();
+            }
+        });
+        m_settingsBody->addWidget(chkDelay);
+
+        auto *rowDelay = new QHBoxLayout();
+        rowDelay->addWidget(new QLabel("Hold Time:", m_nodeSettingsPanel));
+        auto *spinDelay = new QSpinBox(m_nodeSettingsPanel);
+        spinDelay->setRange(20, 2000);
+        spinDelay->setSingleStep(20);
+        spinDelay->setSuffix(" ms");
+        spinDelay->setValue(node.tapDelayMs);
+        connect(spinDelay, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int val) {
+            if (m_selectedNodeIndex >= 0 && m_selectedNodeIndex < m_nodes.size()) {
+                m_nodes[m_selectedNodeIndex].tapDelayMs = val;
+                syncTranslatorNodes();
+            }
+        });
+        rowDelay->addWidget(spinDelay);
+        m_settingsBody->addLayout(rowDelay);
+
     } else if (node.type == KeyNodeType::Macro) {
         m_settingsTitle->setText("⏺ Macro Script Settings");
 
@@ -892,7 +1081,6 @@ void KeymapperOverlay::updateNodeSettingsPanel()
         lblHelp->setStyleSheet("color: #9CA3AF; font-size: 9px;");
         lblHelp->setWordWrap(true);
         m_settingsBody->addWidget(lblHelp);
-
         auto *scriptEdit = new QPlainTextEdit(m_nodeSettingsPanel);
         scriptEdit->setFixedHeight(120);
         scriptEdit->setStyleSheet(
@@ -936,12 +1124,61 @@ void KeymapperOverlay::updateNodeSettingsPanel()
         m_settingsBody->addWidget(btnTemplate);
     }
 
-    m_nodeSettingsPanel->adjustSize();
-    int px = qBound(10, qRound(node.relX * width() + node.radius + 14), width() - m_nodeSettingsPanel->width() - 165);
-    int py = qBound(70, qRound(node.relY * height() - 30), height() - m_nodeSettingsPanel->height() - 10);
+    m_nodeSettingsPanel->setMinimumSize(0, 0);
+    m_nodeSettingsPanel->setMaximumSize(16777215, 16777215);
+    m_settingsBody->invalidate();
+    m_settingsBody->activate();
+    if (m_nodeSettingsPanel->layout()) {
+        m_nodeSettingsPanel->layout()->invalidate();
+        m_nodeSettingsPanel->layout()->activate();
+    }
+    int minH = (node.type == KeyNodeType::AimShoot) ? 220 : 155;
+    int targetH = qMax(minH, m_nodeSettingsPanel->sizeHint().height() + 16);
+    m_nodeSettingsPanel->setFixedSize(295, targetH);
+    int px = qBound(10, qRound(node.relX * width() + node.radius + 14), width() - m_nodeSettingsPanel->width() - 12);
+    int py = qBound(12, qRound(node.relY * height() - 30), height() - m_nodeSettingsPanel->height() - 12);
     m_nodeSettingsPanel->move(px, py);
     m_nodeSettingsPanel->show();
     m_nodeSettingsPanel->raise();
+}
+
+void KeymapperOverlay::attachExternalContainers(QWidget *topDock, QWidget *controlsPanel, QWidget *titleBar)
+{
+    m_extTopDock = topDock;
+    m_extControlsPanel = controlsPanel;
+    m_extTitleBar = titleBar;
+
+    if (m_extTopDock && m_editorBar && m_extTopDock->layout()) {
+        m_editorBar->setParent(m_extTopDock);
+        m_editorBar->setFixedHeight(30);
+        if (m_editorBar->layout()) {
+            m_editorBar->layout()->setContentsMargins(4, 1, 4, 1);
+            m_editorBar->layout()->setSpacing(4);
+        }
+        if (m_profileCombo) m_profileCombo->setFixedWidth(105);
+        if (m_opacitySlider) m_opacitySlider->setFixedWidth(85);
+        m_editorBar->setStyleSheet(
+            m_editorBar->styleSheet()
+                .replace("border-radius: 22px;", "border-radius: 4px; border: none; background: transparent;")
+                .replace("padding: 3px 8px;", "padding: 2px 6px;")
+        );
+        if (auto *hbox = qobject_cast<QHBoxLayout *>(m_extTopDock->layout())) {
+            hbox->addStretch(1);
+            hbox->addWidget(m_editorBar);
+            hbox->addStretch(1);
+        } else {
+            m_extTopDock->layout()->addWidget(m_editorBar);
+        }
+        m_editorBar->hide();
+    }
+    if (m_extControlsPanel && m_catalogPanel && m_extControlsPanel->layout()) {
+        m_catalogPanel->setParent(m_extControlsPanel);
+        m_catalogPanel->setMinimumWidth(112);
+        m_catalogPanel->setMaximumWidth(122);
+        m_catalogPanel->setStyleSheet(m_catalogPanel->styleSheet().replace("border-radius: 10px;", "border-radius: 6px; border: none; background: transparent;"));
+        m_extControlsPanel->layout()->addWidget(m_catalogPanel);
+        m_catalogPanel->show();
+    }
 }
 void KeymapperOverlay::setMode(Mode mode)
 {
@@ -959,9 +1196,18 @@ void KeymapperOverlay::setMode(Mode mode)
 
     if (m_mode == Mode::Edit) {
         setAttribute(Qt::WA_TransparentForMouseEvents, false);
+        if (m_inputMapper && m_inputMapper->isAimLockActive()) {
+            m_inputMapper->setAimLockActive(false, -1);
+        }
         if (m_translator && m_translator->isAimLockActive()) {
             m_translator->setAimLockActive(false, -1);
         }
+        if (auto *ac = qobject_cast<AndroidCanvas *>(parentWidget())) {
+            if (ac->isAimModeActive()) ac->setAimMode(false);
+        }
+        if (m_extTitleBar) m_extTitleBar->hide();
+        if (m_extTopDock) m_extTopDock->show();
+        if (m_extControlsPanel) m_extControlsPanel->show();
         m_editorBar->show();
         m_editorBar->raise();
         m_catalogPanel->show();
@@ -971,6 +1217,9 @@ void KeymapperOverlay::setMode(Mode mode)
         emit toastRequested("⌨ Edit Mode: Click empty space to add Tap, drag to draw Swipe, or click ⚙ for settings.");
     } else {
         setAttribute(Qt::WA_TransparentForMouseEvents, true);
+        if (m_extTopDock) m_extTopDock->hide();
+        if (m_extControlsPanel) m_extControlsPanel->hide();
+        if (m_extTitleBar) m_extTitleBar->show();
         m_editorBar->hide();
         m_catalogPanel->hide();
         setCursor(Qt::ArrowCursor);
@@ -979,6 +1228,10 @@ void KeymapperOverlay::setMode(Mode mode)
         if (prevMode == Mode::Edit) {
             saveProfileByName(m_currentProfileName);
             emit toastRequested(QString("✔ Auto-saved profile: %1").arg(m_currentProfileName));
+        }
+        if (parentWidget()) {
+            parentWidget()->setFocus(Qt::OtherFocusReason);
+            parentWidget()->activateWindow();
         }
     }
 
@@ -997,6 +1250,7 @@ void KeymapperOverlay::setKeymappingActive(bool active)
         }
         hide();
     } else {
+        setAttribute(Qt::WA_TransparentForMouseEvents, m_mode == Mode::Play);
         setFocusPolicy(Qt::StrongFocus);
         show();
         raise();
@@ -1007,7 +1261,7 @@ void KeymapperOverlay::setKeymappingActive(bool active)
 
 void KeymapperOverlay::setOverlayOpacity(qreal opacity)
 {
-    m_opacity = qBound(0.1, opacity, 1.0);
+    m_opacity = qBound(0.0, opacity, 1.0);
     update();
 }
 
@@ -1074,6 +1328,9 @@ void KeymapperOverlay::syncTranslatorNodes()
                 aim.centerY = static_cast<float>(node.relY);
                 aim.fireX = static_cast<float>(node.fireRelX);
                 aim.fireY = static_cast<float>(node.fireRelY);
+                aim.suspendScanCode = node.suspendScanCode;
+                aim.suspendMouseButton = node.suspendMouseButton;
+                aim.aimProfile = node.aimProfile;
                 aim.sensitivityX = static_cast<float>(node.sensitivityX);
                 aim.sensitivityY = static_cast<float>(node.sensitivityY);
                 aim.acceleration = node.acceleration;
@@ -1089,6 +1346,7 @@ void KeymapperOverlay::syncTranslatorNodes()
                 fl.sensitivityX = static_cast<float>(node.sensitivityX);
                 fl.sensitivityY = static_cast<float>(node.sensitivityY);
                 fl.acceleration = node.acceleration;
+                fl.profile = node.freeLookProfile;
                 m_inputMapper->addFreeLookNode(fl);
             } else if (node.type == KeyNodeType::Swipe) {
                 SwipeConfig sw;
@@ -1225,8 +1483,10 @@ bool KeymapperOverlay::saveProfileByName(const QString &profileName)
                 c["sensitivity_y"] = node.sensitivityY;
                 c["acceleration"]  = node.acceleration;
                 c["enable_fire"]   = node.enableFireButton;
-                c["fire_rel_x"]    = node.fireRelX;
-                c["fire_rel_y"]    = node.fireRelY;
+                c["fire_rel_x"]        = node.fireRelX;
+                c["fire_rel_y"]        = node.fireRelY;
+                c["suspend_scan_code"] = static_cast<qint64>(node.suspendScanCode);
+                c["aim_profile"]       = node.aimProfile;
                 break;
             case KeyNodeType::Swipe: {
                 c["type"]        = "swipe";
@@ -1248,14 +1508,17 @@ bool KeymapperOverlay::saveProfileByName(const QString &profileName)
                 c["burst_hz"] = node.burstHz;
                 break;
             case KeyNodeType::FreeLook:
-                c["type"]          = "free_look";
+                c["type"]              = "free_look";
+                c["free_look_profile"] = node.freeLookProfile;
                 c["sensitivity_x"] = node.sensitivityX;
                 c["sensitivity_y"] = node.sensitivityY;
                 c["acceleration"]  = node.acceleration;
                 break;
             case KeyNodeType::SmartCast:
-                c["type"]        = "smart_cast";
-                c["cast_radius"] = node.castRadius;
+                c["type"]             = "smart_cast";
+                c["cast_radius"]      = node.castRadius;
+                c["enable_tap_delay"] = node.enableTapDelay;
+                c["tap_delay_ms"]     = node.tapDelayMs;
                 break;
             case KeyNodeType::Macro:
                 c["type"]         = "macro";
@@ -1325,6 +1588,8 @@ bool KeymapperOverlay::loadProfileByName(const QString &profileName)
             node.enableFireButton = c["enable_fire"].toBool(true);
             node.fireRelX         = c["fire_rel_x"].toDouble(0.82);
             node.fireRelY         = c["fire_rel_y"].toDouble(0.64);
+            node.suspendScanCode  = static_cast<quint32>(c["suspend_scan_code"].toInteger(0));
+            node.aimProfile       = c["aim_profile"].toInt(0);
         } else if (typeStr == "swipe") {
             node.type       = KeyNodeType::Swipe;
             node.endRelX    = c["end_rel_x"].toDouble(0.5);
@@ -1341,13 +1606,16 @@ bool KeymapperOverlay::loadProfileByName(const QString &profileName)
             node.type    = KeyNodeType::BurstTap;
             node.burstHz = c["burst_hz"].toInt(10);
         } else if (typeStr == "free_look") {
-            node.type         = KeyNodeType::FreeLook;
+            node.type            = KeyNodeType::FreeLook;
+            node.freeLookProfile = c["free_look_profile"].toInt(0);
             node.sensitivityX = c["sensitivity_x"].toDouble(1.2);
             node.sensitivityY = c["sensitivity_y"].toDouble(1.2);
             node.acceleration = c["acceleration"].toBool(false);
         } else if (typeStr == "smart_cast") {
-            node.type       = KeyNodeType::SmartCast;
-            node.castRadius = c["cast_radius"].toDouble(160.0);
+            node.type           = KeyNodeType::SmartCast;
+            node.castRadius     = c["cast_radius"].toDouble(160.0);
+            node.enableTapDelay = c["enable_tap_delay"].toBool(false);
+            node.tapDelayMs     = c["tap_delay_ms"].toInt(120);
         } else if (typeStr == "macro") {
             node.type        = KeyNodeType::Macro;
             node.macroScript = c["macro_script"].toString();
@@ -1421,11 +1689,11 @@ int KeymapperOverlay::findNodeAt(const QPointF &pos) const
 
 void KeymapperOverlay::positionEditorBar()
 {
-    if (m_editorBar) {
+    if (!m_extTopDock && m_editorBar) {
         m_editorBar->adjustSize();
         m_editorBar->move(qMax(8, (width() - m_editorBar->width()) / 2), 12);
     }
-    if (m_catalogPanel) {
+    if (!m_extControlsPanel && m_catalogPanel) {
         m_catalogPanel->move(width() - m_catalogPanel->width() - 10, 68);
     }
 }
@@ -1450,8 +1718,10 @@ void KeymapperOverlay::wheelEvent(QWheelEvent *event)
         auto &node = m_nodes[m_selectedNodeIndex];
         if (node.type == KeyNodeType::SmartCast) {
             node.castRadius = qBound(60.0, node.castRadius + delta * 2, 400.0);
+        } else if (node.type == KeyNodeType::Dpad) {
+            node.radius = qBound(30.0, node.radius + delta, 180.0);
         } else {
-            node.radius = qBound(16.0, node.radius + delta, 140.0);
+            node.radius = qBound(16.0, node.radius + delta, 40.0);
         }
         syncTranslatorNodes();
         update();
@@ -1497,18 +1767,18 @@ void KeymapperOverlay::mousePressEvent(QMouseEvent *event)
         }
 
         if (event->button() == Qt::LeftButton) {
-            // 1. Allow dragging the Keymapping settings panel freely
             if (m_nodeSettingsPanel && m_nodeSettingsPanel->isVisible() &&
                 m_nodeSettingsPanel->geometry().contains(event->position().toPoint())) {
-                m_isDraggingSettingsPanel = true;
-                m_settingsDragOffset = event->position() - QPointF(m_nodeSettingsPanel->pos());
-                m_nodeSettingsPanel->setCursor(Qt::ClosedHandCursor);
                 event->accept();
                 return;
             }
 
             int idx = findNodeAt(event->position());
             if (idx >= 0) {
+                if (m_selectedNodeIndex != idx && m_settingsOpen) {
+                    m_settingsOpen = false;
+                    updateNodeSettingsPanel();
+                }
                 m_selectedNodeIndex = idx;
 
                 if (isDeleteClicked(idx, event->position())) {
@@ -1642,7 +1912,7 @@ void KeymapperOverlay::mouseMoveEvent(QMouseEvent *event)
                 qreal cx = m_nodes[m_selectedNodeIndex].relX * width();
                 qreal cy = m_nodes[m_selectedNodeIndex].relY * height();
                 qreal dist = std::hypot(event->position().x() - cx, event->position().y() - cy);
-                m_nodes[m_selectedNodeIndex].radius = qBound(30.0, dist, 150.0);
+                m_nodes[m_selectedNodeIndex].radius = qBound(30.0, dist, 180.0);
                 if (m_settingsOpen) updateNodeSettingsPanel();
             } else if (m_isDraggingFireBtn) {
                 m_nodes[m_selectedNodeIndex].fireRelX = relX;
@@ -1809,6 +2079,36 @@ void KeymapperOverlay::keyPressEvent(QKeyEvent *event)
         }
         if (m_selectedNodeIndex >= 0 && m_selectedNodeIndex < m_nodes.size()) {
             auto &node = m_nodes[m_selectedNodeIndex];
+            if (m_capturingAimSuspend && node.type == KeyNodeType::AimShoot) {
+                if (event->key() == Qt::Key_Escape) {
+                    node.suspendScanCode = 0;
+                } else if (event->nativeScanCode() != 0) {
+                    node.suspendScanCode = event->nativeScanCode();
+                }
+                m_capturingAimSuspend = false;
+                updateNodeSettingsPanel();
+                syncTranslatorNodes();
+                update();
+                event->accept();
+                return;
+            }
+            if (m_capturingDpadDir >= 0 && node.type == KeyNodeType::Dpad) {
+                quint32 sc = event->nativeScanCode();
+                if (sc != 0) {
+                    if (m_capturingDpadDir == 0) node.scanUp = sc;
+                    else if (m_capturingDpadDir == 1) node.scanDown = sc;
+                    else if (m_capturingDpadDir == 2) node.scanLeft = sc;
+                    else if (m_capturingDpadDir == 3) node.scanRight = sc;
+                    node.label = scanCodeToLabel(node.scanUp) + scanCodeToLabel(node.scanLeft) +
+                                 scanCodeToLabel(node.scanDown) + scanCodeToLabel(node.scanRight);
+                }
+                m_capturingDpadDir = -1;
+                updateNodeSettingsPanel();
+                syncTranslatorNodes();
+                update();
+                event->accept();
+                return;
+            }
             if (node.type != KeyNodeType::Dpad) {
                 quint32 sc = event->nativeScanCode();
                 if (sc != 0) {
@@ -1879,7 +2179,8 @@ void KeymapperOverlay::paintEvent(QPaintEvent *event)
     Q_UNUSED(event);
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, true);
-    p.setOpacity(m_opacity);
+    qreal effectiveOpacity = (m_mode == Mode::Edit && !m_previewingOpacity) ? 1.0 : m_opacity;
+    p.setOpacity(effectiveOpacity);
 
     const qreal w = width();
     const qreal h = height();
@@ -1925,7 +2226,12 @@ void KeymapperOverlay::paintEvent(QPaintEvent *event)
 
                 const qreal step = node.radius * 0.55;
                 struct SubKey { QString text; qreal dx; qreal dy; };
-                SubKey keys[] = {{"W", 0, -step}, {"S", 0, step}, {"A", -step, 0}, {"D", step, 0}};
+                SubKey keys[] = {
+                    {scanCodeToLabel(node.scanUp), 0, -step},
+                    {scanCodeToLabel(node.scanDown), 0, step},
+                    {scanCodeToLabel(node.scanLeft), -step, 0},
+                    {scanCodeToLabel(node.scanRight), step, 0}
+                };
 
                 for (const auto &sk : keys) {
                     QPointF kp(cx + sk.dx, cy + sk.dy);
@@ -2054,13 +2360,22 @@ void KeymapperOverlay::paintEvent(QPaintEvent *event)
             case KeyNodeType::BurstTap:
             default: {
                 bool isBurst = (node.type == KeyNodeType::BurstTap);
-                QRectF nodeRect(cx - node.radius, cy - node.radius, node.radius * 2, node.radius * 2);
+                QFont lf = p.font();
+                lf.setPointSize(9);
+                lf.setBold(true);
+                p.setFont(lf);
+                QFontMetrics fm(lf);
+                int textW = fm.horizontalAdvance(node.label);
+                qreal baseR = qBound(16.0, node.radius * 0.78, 26.0);
+                qreal halfW = qMax(baseR, (textW / 2.0) + 9.0);
+                qreal halfH = baseR;
+
+                QRectF nodeRect(cx - halfW, cy - halfH, halfW * 2.0, halfH * 2.0);
                 p.setBrush(QColor(17, 24, 39, isSelected ? 230 : 190));
                 p.setPen(QPen(isBurst ? QColor("#F59E0B") : Theme::ColorEmerald, isSelected ? 2.5 : 1.5));
-                p.drawEllipse(nodeRect);
+                p.drawRoundedRect(nodeRect, halfH, halfH);
 
                 p.setPen(Theme::ColorTextPrimary);
-                QFont lf = p.font(); lf.setPointSize(node.radius > 24 ? 9 : 8); lf.setBold(true); p.setFont(lf);
                 p.drawText(nodeRect, Qt::AlignCenter, node.label);
                 break;
             }

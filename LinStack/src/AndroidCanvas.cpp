@@ -1053,12 +1053,14 @@ void AndroidCanvas::processCompositorMessages()
                     m_remoteSmartCasting = (is.smartCasting != 0);
                     const bool nowLocked = (is.aimLocked != 0);
                     const QPointF anchor(is.anchorX, is.anchorY);
+                    m_syncingAimFromDaemon = true;
                     if (isKeymapperVisible() &&
                         (nowLocked != m_aimModeActive || (nowLocked && anchor != m_aimAnchorNorm))) {
                         setAimMode(nowLocked, anchor);
                     } else if (!nowLocked && m_aimModeActive) {
                         setAimMode(false, anchor);
                     }
+                    m_syncingAimFromDaemon = false;
                 }
                 break;
             }
@@ -1221,6 +1223,9 @@ void AndroidCanvas::sendProfileToCompositor()
         sn.durationMs = node.durationMs;
         sn.acceleration = node.acceleration ? 1 : 0;
         sn.tweak = node.tweak;
+        sn.suspendScanCode = node.suspendScanCode;
+        sn.suspendMouseButton = node.suspendMouseButton;
+        sn.aimProfile = (node.type == KeyNodeType::FreeLook) ? node.freeLookProfile : node.aimProfile;
         sn.pathPointCount = (node.type == KeyNodeType::Swipe)
                                 ? static_cast<uint32_t>(qMin<qsizetype>(node.pathPoints.size(), 4096))
                                 : 0u;
@@ -1352,8 +1357,16 @@ void AndroidCanvas::setBridge(UInputTouchBridge *bridge)
 
 void AndroidCanvas::setAimMode(bool active, QPointF anchorNorm)
 {
+    const bool wasActive = m_aimModeActive;
     m_aimModeActive = active;
     m_aimAnchorNorm = anchorNorm;
+
+    if (!m_aimModeActive && wasActive && !m_syncingAimFromDaemon && m_ipcFd >= 0) {
+        linstack::ipc::SetAimLockPayload sa{};
+        sa.active = 0;
+        sa.nodeIndex = -1;
+        linstack::ipc::sendIpcPacket(m_ipcFd, linstack::ipc::MsgType::SetAimLock, &sa, sizeof(sa));
+    }
 
     auto *wlApp = qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>();
 
@@ -1537,6 +1550,14 @@ KERNEL=="uinput", SUBSYSTEM=="misc", MODE="0666"
         setCursor(Qt::ArrowCursor);
         if (window()) window()->setCursor(Qt::ArrowCursor);
         if (m_keymapperOverlay) m_keymapperOverlay->setCursor(Qt::ArrowCursor);
+
+        // Move cursor to middle of left edge of the right half + 3px right
+        QPoint rightHalfAnchor(
+            m_viewportRect.x() + (m_viewportRect.width() / 2) + 3,
+            m_viewportRect.y() + (m_viewportRect.height() / 2)
+        );
+        QCursor::setPos(mapToGlobal(rightHalfAnchor));
+
         showToast("Aim Lock Released", 1500);
     }
 

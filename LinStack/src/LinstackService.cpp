@@ -454,6 +454,18 @@ void LinstackService::startSession()
     if (runtimeDir.isEmpty()) runtimeDir = "/tmp";
     const QString waylandDisplay = waylandDisplayName();
 
+    // Configure PipeWire / PulseAudio runtime path and SELinux socket access for container audio
+    qputenv("WAYLAND_DISPLAY", waylandDisplay.toUtf8());
+    qputenv("LINSTACK_WAYLAND_DISPLAY", waylandDisplay.toUtf8());
+    qputenv("XDG_RUNTIME_DIR", runtimeDir.toUtf8());
+    qputenv("PULSE_RUNTIME_PATH", (runtimeDir + "/pulse").toUtf8());
+    QProcess::execute("systemctl", QStringList() << "--user" << "start" << "pipewire-pulse.socket" << "pipewire-pulse.service");
+    if (QFile::exists("/usr/local/bin/linstack-audio-helper") && QFile::exists("/usr/share/polkit-1/actions/org.linstack.audio.policy")) {
+        QProcess audioHelperProc;
+        audioHelperProc.start("pkexec", QStringList() << "/usr/local/bin/linstack-audio-helper" << runtimeDir << PathResolver::resolveCoreDir());
+        audioHelperProc.waitForFinished(3000);
+    }
+
     // 1. Ensure container service (linstack-container) is active before setting properties and starting session
     if (QFileInfo::exists("/run/systemd/system")) {
         QProcess sysChk;
@@ -569,6 +581,7 @@ void LinstackService::startSession()
     QProcess sessionProc;
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert("XDG_RUNTIME_DIR", runtimeDir);
+    env.insert("PULSE_RUNTIME_PATH", runtimeDir + "/pulse");
     env.insert("WAYLAND_DISPLAY", waylandDisplay);
     env.insert("LINSTACK_WAYLAND_DISPLAY", waylandDisplay);
     sessionProc.setProcessEnvironment(env);

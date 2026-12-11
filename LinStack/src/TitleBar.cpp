@@ -115,6 +115,14 @@ void TitleBar::setupUi()
 
     layout->addStretch(1);
 
+    m_editorSlot = new QWidget(this);
+    m_editorSlot->setStyleSheet("background: transparent; border: none;");
+    auto *edLay = new QHBoxLayout(m_editorSlot);
+    edLay->setContentsMargins(0, 0, 6, 0);
+    edLay->setSpacing(4);
+    m_editorSlot->hide();
+    layout->addWidget(m_editorSlot, 0);
+
     // --- Right Section: Help & Window Controls ---
     // Help Button
     m_helpBtn = new QPushButton(this);

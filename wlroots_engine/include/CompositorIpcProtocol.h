@@ -223,6 +223,9 @@ struct SerializedProfileNode {
     uint8_t acceleration;
     uint8_t reserved[3];
     int32_t tweak;
+    uint32_t suspendScanCode;
+    int32_t suspendMouseButton;
+    int32_t aimProfile;
     uint32_t pathPointCount;
     char id[64];
 };

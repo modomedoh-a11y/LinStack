@@ -190,6 +190,16 @@ bool InputTranslator::handleScanCodePress(quint32 scanCode, int fallbackKey)
                     if (m_bridge) m_bridge->touchDown(4, cx, cy);
                     emit touchInjected(4, cx, cy, true);
                     emit smartCastAimUpdated(node.id, QPointF(cx, cy), QPointF(cx, cy));
+                    if (node.enableTapDelay && node.tapDelayMs > 0) {
+                        m_activeSmartCastNode.isCasting = false;
+                        QTimer::singleShot(node.tapDelayMs, this, [this]() {
+                            if (m_smartCasting) {
+                                m_activeSmartCastNode.isCasting = true;
+                            }
+                        });
+                    } else {
+                        m_activeSmartCastNode.isCasting = true;
+                    }
                     return true;
                 }
                 if (node.type == KeyNodeType::Macro) {
@@ -379,6 +389,9 @@ bool InputTranslator::handleMouseMove(int deltaX, int deltaY, const QPoint &glob
 
     // 1. Smart Cast: move cast point toward mouse cursor (or via relative delta when pointer is locked)
     if (m_smartCasting) {
+        if (m_activeSmartCastNode.enableTapDelay && !m_activeSmartCastNode.isCasting) {
+            return true;
+        }
         int cx = static_cast<int>(m_activeSmartCastNode.relX * m_screenWidth);
         int cy = static_cast<int>(m_activeSmartCastNode.relY * m_screenHeight);
 

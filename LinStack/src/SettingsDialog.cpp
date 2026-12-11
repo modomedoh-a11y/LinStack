@@ -295,6 +295,7 @@ void SettingsDialog::setupUi()
 
         // 9. Advanced
         s.setValue("advanced/adb_bridge_enabled", isAdbBridgeEnabled());
+        s.setValue("advanced/uinput_bridge_enabled", isUInputBridgeEnabled());
         s.setValue("advanced/swiftshader", isSwiftShaderEnabled());
         s.setValue("advanced/direct_dmabuf", m_checkDirectDmaBuf->isChecked());
 
@@ -888,6 +889,11 @@ QWidget *SettingsDialog::createAdvancedTab()
     m_checkDirectDmaBuf->setChecked(s.value("advanced/direct_dmabuf", true).toBool());
     containerLayout->addWidget(m_checkDirectDmaBuf);
 
+    m_checkUInputBridge = new QCheckBox("Enable Kernel uinput Virtual Touch Bridge (Secondary / Fallback Input)", containerGroup);
+    m_checkUInputBridge->setChecked(s.value("advanced/uinput_bridge_enabled", false).toBool());
+    m_checkUInputBridge->setToolTip("Primary input uses native wlroots Wayland seat. Enable this only as a secondary fallback.");
+    containerLayout->addWidget(m_checkUInputBridge);
+
     layout->addWidget(containerGroup);
 
     // Diagnostics & Runtime Logs
@@ -1000,6 +1006,11 @@ QString SettingsDialog::deviceProfile() const
 bool SettingsDialog::isAdbBridgeEnabled() const
 {
     return m_checkAdbBridge ? m_checkAdbBridge->isChecked() : false;
+}
+
+bool SettingsDialog::isUInputBridgeEnabled() const
+{
+    return m_checkUInputBridge ? m_checkUInputBridge->isChecked() : false;
 }
 
 bool SettingsDialog::isVsyncEnabled() const

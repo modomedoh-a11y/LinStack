@@ -58,6 +58,9 @@ struct AimLockNodeConfig {
     std::string id;
     uint32_t toggleScanCode = 67; // F1 (evdev 59 + 8)
     int toggleMouseButton = 0;
+    uint32_t suspendScanCode = 0;
+    int suspendMouseButton = 0;
+    int aimProfile = 0; // 0: Free Fire, 1: PUBG Mobile / CODM, 2: Standoff 2
     float centerX = 0.50f;
     float centerY = 0.50f;
     float fireX = 0.82f;
@@ -82,6 +85,7 @@ struct BurstTapConfig {
 
 struct FreeLookConfig {
     std::string id;
+    int profile = 0;
     uint32_t holdScanCode = 0;
     int holdMouseButton = 0;
     float centerX = 0.5f;
@@ -206,6 +210,7 @@ private:
 
     bool m_aimLockActive = false;
     bool m_aimSuspendedByFreeLook = false;
+    bool m_aimSuspendedByHold = false;
     int m_suspendedAimIndex = -1;
     int m_activeAimIndex = -1;
     int32_t m_activeAimCameraSlot = -1;

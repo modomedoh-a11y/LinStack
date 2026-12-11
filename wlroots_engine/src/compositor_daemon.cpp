@@ -529,6 +529,9 @@ private:
                     aim.id = sn.id;
                     aim.toggleScanCode = sn.scanCode;
                     aim.toggleMouseButton = sn.mouseButton;
+                    aim.suspendScanCode = sn.suspendScanCode;
+                    aim.suspendMouseButton = sn.suspendMouseButton;
+                    aim.aimProfile = sn.aimProfile;
                     aim.centerX = sn.relX;
                     aim.centerY = sn.relY;
                     aim.fireX = sn.fireRelX;
@@ -550,6 +553,7 @@ private:
                     fl.sensitivityX = sn.sensitivityX;
                     fl.sensitivityY = sn.sensitivityY;
                     fl.acceleration = (sn.acceleration != 0);
+                    fl.profile = sn.aimProfile;
                     m_inputMapper->addFreeLookNode(fl);
                     break;
                 }

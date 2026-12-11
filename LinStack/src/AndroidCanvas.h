@@ -210,6 +210,7 @@ private:
 
     // Aim Lock State (anchored at AimLock node position)
     bool m_aimModeActive = false;
+    bool m_syncingAimFromDaemon = false;
     bool m_ignoreNextMouseMove = false;
     QPoint m_lastMousePos;
     QPointF m_aimAnchorNorm = QPointF(0.5, 0.5);
