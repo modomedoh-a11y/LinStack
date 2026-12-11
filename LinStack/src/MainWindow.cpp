@@ -324,7 +324,7 @@ void MainWindow::setupUi()
 
     // External Keymapper Controls Panel (outside Android viewport)
     m_keymapperControlsPanel = new QWidget(contentWidget);
-    m_keymapperControlsPanel->setFixedWidth(185);
+    m_keymapperControlsPanel->setFixedWidth(128);
     m_keymapperControlsPanel->setStyleSheet("background-color: #0D121D; border-left: 1px solid #1F2937;");
     auto *extCtrlLay = new QVBoxLayout(m_keymapperControlsPanel);
     extCtrlLay->setContentsMargins(6, 6, 6, 6);
@@ -472,7 +472,7 @@ void MainWindow::setupUi()
     }
     if (m_canvas->keymapperOverlay()) {
         m_canvas->keymapperOverlay()->setInputMapper(m_canvas->inputMapper());
-        m_canvas->keymapperOverlay()->attachExternalContainers(m_titleBar->editorSlot(), m_keymapperControlsPanel, nullptr);
+        m_canvas->keymapperOverlay()->attachExternalContainers(m_keymapperTopDock, m_keymapperControlsPanel, nullptr);
     }
 
     // Lock canvas aspect-ratio to match user screen resolution (e.g. 16:9 or 16:10)
