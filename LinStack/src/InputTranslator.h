@@ -58,6 +58,7 @@ struct KeyBindingNode {
     quint32 suspendScanCode = 0;
     int     suspendMouseButton = 0;
     int     aimProfile = 0; // 0: Free Fire, 1: PUBG Mobile / CODM, 2: Standoff 2
+    int     freeLookProfile = 0; // 0: Free Fire, 1: PUBG Mobile / CODM, 2: Standoff 2
 
     // For SmartCast Tap-Delay before mouse tracking
     bool enableTapDelay = false;

@@ -1367,6 +1367,7 @@ void AndroidCanvas::keyReleaseEvent(QKeyEvent *event)
     }
     if (isKeymapperVisible()) {
         if (m_inputMapper && activeSurface) {
+            bool wasFreeLook = m_inputMapper->isFreeLookActive();
             quint32 scanCode = event->nativeScanCode();
             if (m_inputMapper->handleScanCodeUp(scanCode, activeSurface)) {
                 if (m_compositor) m_compositor->flush();
@@ -1377,7 +1378,7 @@ void AndroidCanvas::keyReleaseEvent(QKeyEvent *event)
                 } else if (const auto *fl = m_inputMapper->activeFreeLookNode()) {
                     anchor = QPointF(fl->centerX, fl->centerY);
                 }
-                if (nowLocked != m_aimModeActive || (nowLocked && anchor != m_aimAnchorNorm)) {
+                if (nowLocked != m_aimModeActive || (nowLocked && (wasFreeLook || anchor != m_aimAnchorNorm))) {
                     setAimMode(nowLocked, anchor);
                 }
                 event->accept();

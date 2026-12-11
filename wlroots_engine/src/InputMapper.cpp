@@ -171,19 +171,6 @@ void InputMapper::tick(struct wlr_surface *surface) {
     if (!rootSurf) rootSurf = surface;
     uint32_t now = getTimestampMs();
 
-    // 0. Aim Lock Idle Reset: silently reset touch point to anchor after 450ms of mouse idle
-    if (m_aimLockActive && !m_freeLookActive && m_activeAimCameraSlot >= 0 && m_lastAimMoveMs > 0) {
-        if (now - m_lastAimMoveMs >= 400) {
-            wlr_bridge_seat_touch_notify_up(m_seat, now, m_activeAimCameraSlot);
-            wlr_bridge_seat_touch_notify_frame(m_seat);
-            releaseSlot(m_activeAimCameraSlot);
-            m_activeAimCameraSlot = -1;
-            m_accumAimX = 0.0f;
-            m_accumAimY = 0.0f;
-            m_lastAimMoveMs = 0;
-        }
-    }
-
     // 1. Burst Tap (supports triggering multiple Burst buttons simultaneously)
     for (auto &kv : m_activeBursts) {
         for (ActiveBurst &b : kv.second) {
@@ -928,16 +915,10 @@ bool InputMapper::handleMouseMove(int winX, int winY, float deltaX, float deltaY
         return true;
     }
 
-    // 2. Infinite Unbounded Free Look (1:1 Linear, Zero Acceleration, Zero Drift, No Limits)
+    // 2. Unbounded Free Look with Per-Profile Hyperbolic Damping
     if (m_freeLookActive && m_activeFreeLookIndex >= 0 && m_activeFreeLookIndex < static_cast<int>(m_freeLookNodes.size())) {
         const auto &fl = m_freeLookNodes[m_activeFreeLookIndex];
-        float rawDx = deltaX;
-        float rawDy = deltaY;
-        if (rawDx == 0.0f && rawDy == 0.0f) return true;
-
-        const float fixedScale = static_cast<float>(m_androidHeight) / 1080.0f;
-        float pixelDx = (rawDx * fl.sensitivityX) * fixedScale;
-        float pixelDy = (rawDy * fl.sensitivityY) * fixedScale;
+        if (deltaX == 0.0f && deltaY == 0.0f) return true;
 
         const double startX = std::clamp(static_cast<double>(fl.centerX * m_androidWidth), m_androidWidth * 0.05, m_androidWidth * 0.95);
         const double startY = std::clamp(static_cast<double>(fl.centerY * m_androidHeight), m_androidHeight * 0.05, m_androidHeight * 0.95);
@@ -949,6 +930,27 @@ bool InputMapper::handleMouseMove(int winX, int winY, float deltaX, float deltaY
             wlr_bridge_seat_touch_notify_down(m_seat, rootSurf, now, m_activeFreeLookSlot, startX, startY);
             wlr_bridge_seat_touch_notify_frame(m_seat);
         }
+
+        double dampingK = 15.0;
+        if (fl.profile == 1) {
+            dampingK = 0.0;
+        } else if (fl.profile == 2) {
+            dampingK = 8.0;
+        }
+
+        double tweakScaleX = 1.0;
+        if (dampingK > 0.0) {
+            double distXFromStart = std::abs(static_cast<double>(m_accumFreeLookX) - startX);
+            double normDistX = distXFromStart / static_cast<double>(std::max(1, m_androidWidth));
+            tweakScaleX = 1.0 / (1.0 + (dampingK * normDistX));
+        }
+
+        const double refScale = static_cast<double>(std::max(1, m_viewport.height));
+        const double scaleFactor = static_cast<double>(m_androidHeight) / refScale;
+        float pixelDx = static_cast<float>(static_cast<double>(deltaX) * static_cast<double>(fl.sensitivityX) * scaleFactor * tweakScaleX);
+        float pixelDy = static_cast<float>(static_cast<double>(deltaY) * static_cast<double>(fl.sensitivityY) * scaleFactor);
+
+        if (pixelDx == 0.0f && pixelDy == 0.0f) return true;
 
         m_accumFreeLookX += pixelDx;
         m_accumFreeLookY += pixelDy;

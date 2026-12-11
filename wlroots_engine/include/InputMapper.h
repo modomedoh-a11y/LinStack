@@ -84,6 +84,7 @@ struct BurstTapConfig {
 
 struct FreeLookConfig {
     std::string id;
+    int profile = 0;
     uint32_t holdScanCode = 0;
     int holdMouseButton = 0;
     float centerX = 0.5f;

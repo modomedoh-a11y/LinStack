@@ -43,34 +43,55 @@
 static QString scanCodeToLabel(quint32 scanCode, int fallbackQtKey = 0)
 {
     switch (scanCode) {
-        case 65: return "SPACE";
-        case 25: return "W";
-        case 38: return "A";
-        case 39: return "S";
-        case 40: return "D";
+        case 10: return "1";
+        case 11: return "2";
+        case 12: return "3";
+        case 13: return "4";
+        case 14: return "5";
+        case 15: return "6";
+        case 16: return "7";
+        case 17: return "8";
+        case 18: return "9";
+        case 19: return "0";
+        case 23: return "TAB";
         case 24: return "Q";
+        case 25: return "W";
         case 26: return "E";
         case 27: return "R";
         case 28: return "T";
+        case 29: return "Y";
+        case 30: return "U";
+        case 31: return "I";
+        case 32: return "O";
+        case 33: return "P";
+        case 37: return "CTRL";
+        case 38: return "A";
+        case 39: return "S";
+        case 40: return "D";
+        case 41: return "F";
+        case 42: return "G";
+        case 43: return "H";
+        case 44: return "J";
+        case 45: return "K";
+        case 46: return "L";
+        case 50: return "SHIFT";
         case 52: return "Z";
         case 53: return "X";
         case 54: return "C";
         case 55: return "V";
         case 56: return "B";
-        case 33: return "F";
-        case 34: return "G";
-        case 50: return "SHIFT";
-        case 37: return "CTRL";
+        case 57: return "N";
+        case 58: return "M";
         case 64: return "ALT";
-        case 23: return "TAB";
+        case 65: return "SPACE";
         case 67: return "F1";
         case 68: return "F2";
         case 69: return "F3";
         case 70: return "F4";
         case 111: return "UP";
-        case 116: return "DOWN";
         case 113: return "LEFT";
         case 114: return "RIGHT";
+        case 116: return "DOWN";
         default: break;
     }
     if (fallbackQtKey != 0) {
@@ -750,14 +771,14 @@ void KeymapperOverlay::updateNodeSettingsPanel()
 
     while (QLayoutItem *item = m_settingsBody->takeAt(0)) {
         if (QWidget *w = item->widget()) {
-            w->hide();
-            w->deleteLater();
+            w->setParent(nullptr);
+            delete w;
         }
         if (QLayout *sub = item->layout()) {
             while (QLayoutItem *subItem = sub->takeAt(0)) {
                 if (QWidget *sw = subItem->widget()) {
-                    sw->hide();
-                    sw->deleteLater();
+                    sw->setParent(nullptr);
+                    delete sw;
                 }
                 delete subItem;
             }
@@ -831,15 +852,33 @@ void KeymapperOverlay::updateNodeSettingsPanel()
             // Suspend Key Option (Hold key to temporarily suspend Aim Lock)
             auto *rowSusp = new QHBoxLayout();
             rowSusp->addWidget(new QLabel("Suspend:", m_nodeSettingsPanel));
-            QString suspText = (node.suspendScanCode != 0) ? scanCodeToLabel(node.suspendScanCode) : "None (Click to bind)";
+            QString suspText = (node.suspendScanCode != 0) ? scanCodeToLabel(node.suspendScanCode) : "None";
             auto *btnSusp = new QPushButton(suspText, m_nodeSettingsPanel);
+            btnSusp->setFixedWidth(135);
             btnSusp->setStyleSheet("QPushButton { background: #161F30; color: #F59E0B; border: 1px solid #1F2937; border-radius: 4px; padding: 3px 8px; font-weight: 700; }");
             connect(btnSusp, &QPushButton::clicked, this, [this, btnSusp]() {
                 m_capturingAimSuspend = true;
-                btnSusp->setText("Press key (ESC clear)...");
+                btnSusp->setText("Press key...");
             });
-            rowSusp->addWidget(btnSusp, 1);
+            rowSusp->addWidget(btnSusp);
             m_settingsBody->addLayout(rowSusp);
+        } else if (node.type == KeyNodeType::FreeLook) {
+            auto *rowProf = new QHBoxLayout();
+            rowProf->addWidget(new QLabel("Profiles:", m_nodeSettingsPanel));
+            auto *comboProf = new QComboBox(m_nodeSettingsPanel);
+            comboProf->setStyleSheet("QComboBox { background: #161F30; color: #00FF66; border: 1px solid #1F2937; border-radius: 4px; padding: 3px 6px; font-weight: 700; }");
+            comboProf->addItem("Free Fire");
+            comboProf->addItem("PUBG Mobile / CODM");
+            comboProf->addItem("Standoff 2");
+            comboProf->setCurrentIndex(qBound(0, node.freeLookProfile, 2));
+            connect(comboProf, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
+                if (m_selectedNodeIndex >= 0 && m_selectedNodeIndex < m_nodes.size()) {
+                    m_nodes[m_selectedNodeIndex].freeLookProfile = idx;
+                    syncTranslatorNodes();
+                }
+            });
+            rowProf->addWidget(comboProf, 1);
+            m_settingsBody->addLayout(rowProf);
         }
 
         auto *chkAccel = new QCheckBox("Mouse Acceleration (Off = 1:1)", m_nodeSettingsPanel);
@@ -1082,7 +1121,9 @@ void KeymapperOverlay::updateNodeSettingsPanel()
         m_settingsBody->addWidget(btnTemplate);
     }
 
+    m_nodeSettingsPanel->setFixedWidth(295);
     m_nodeSettingsPanel->adjustSize();
+    m_nodeSettingsPanel->setFixedSize(295, m_nodeSettingsPanel->sizeHint().height());
     int px = qBound(10, qRound(node.relX * width() + node.radius + 14), width() - m_nodeSettingsPanel->width() - 12);
     int py = qBound(12, qRound(node.relY * height() - 30), height() - m_nodeSettingsPanel->height() - 12);
     m_nodeSettingsPanel->move(px, py);
@@ -1283,6 +1324,7 @@ void KeymapperOverlay::syncTranslatorNodes()
                 fl.sensitivityX = static_cast<float>(node.sensitivityX);
                 fl.sensitivityY = static_cast<float>(node.sensitivityY);
                 fl.acceleration = node.acceleration;
+                fl.profile = node.freeLookProfile;
                 m_inputMapper->addFreeLookNode(fl);
             } else if (node.type == KeyNodeType::Swipe) {
                 SwipeConfig sw;
@@ -1442,7 +1484,8 @@ bool KeymapperOverlay::saveProfileByName(const QString &profileName)
                 c["burst_hz"] = node.burstHz;
                 break;
             case KeyNodeType::FreeLook:
-                c["type"]          = "free_look";
+                c["type"]              = "free_look";
+                c["free_look_profile"] = node.freeLookProfile;
                 c["sensitivity_x"] = node.sensitivityX;
                 c["sensitivity_y"] = node.sensitivityY;
                 c["acceleration"]  = node.acceleration;
@@ -1539,7 +1582,8 @@ bool KeymapperOverlay::loadProfileByName(const QString &profileName)
             node.type    = KeyNodeType::BurstTap;
             node.burstHz = c["burst_hz"].toInt(10);
         } else if (typeStr == "free_look") {
-            node.type         = KeyNodeType::FreeLook;
+            node.type            = KeyNodeType::FreeLook;
+            node.freeLookProfile = c["free_look_profile"].toInt(0);
             node.sensitivityX = c["sensitivity_x"].toDouble(1.2);
             node.sensitivityY = c["sensitivity_y"].toDouble(1.2);
             node.acceleration = c["acceleration"].toBool(false);
