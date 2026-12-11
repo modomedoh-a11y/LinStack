@@ -299,31 +299,38 @@ bool WaylandSurfaceRenderer::renderSurface(struct wlr_surface *surface,
 // no pixel data crosses the CPU.
 // ─────────────────────────────────────────────────────────────────────────────
 
+bool WaylandSurfaceRenderer::uploadEglImage(EGLImage eglImage) {
+    if (!m_initialized || eglImage == EGL_NO_IMAGE) return false;
+    if (!m_programExternalOES) {
+        std::cerr << "[Renderer] uploadEglImage: OES shader unavailable." << std::endl;
+        return false;
+    }
+    if (!s_glEGLImageTargetTexture2DOES) {
+        std::cerr << "[Renderer] uploadEglImage: glEGLImageTargetTexture2DOES not loaded." << std::endl;
+        return false;
+    }
+
+    glBindTexture(GL_TEXTURE_EXTERNAL_OES, m_oesTex);
+    s_glEGLImageTargetTexture2DOES(GL_TEXTURE_EXTERNAL_OES,
+                                   static_cast<GLeglImageOES>(eglImage));
+    glBindTexture(GL_TEXTURE_EXTERNAL_OES, 0);
+    return true;
+}
+
+bool WaylandSurfaceRenderer::drawEglImage(const ViewportRect &destRect,
+                                          int windowWidth, int windowHeight) {
+    if (!m_initialized || !m_programExternalOES || !m_oesTex) return false;
+    return drawQuad(m_programExternalOES, m_uProjExternal, m_uTexExternal,
+                    GL_TEXTURE_EXTERNAL_OES, m_oesTex,
+                    destRect, windowWidth, windowHeight);
+}
+
 bool WaylandSurfaceRenderer::renderEglImage(EGLImage eglImage, bool /*hasAlpha*/,
                                             int /*srcW*/, int /*srcH*/,
                                             const ViewportRect &destRect,
                                             int windowWidth, int windowHeight) {
-    if (!m_initialized || eglImage == EGL_NO_IMAGE) return false;
-    if (!m_programExternalOES) {
-        std::cerr << "[Renderer] renderEglImage: OES shader unavailable." << std::endl;
-        return false;
-    }
-    if (!s_glEGLImageTargetTexture2DOES) {
-        std::cerr << "[Renderer] renderEglImage: glEGLImageTargetTexture2DOES not loaded." << std::endl;
-        return false;
-    }
-
-    // Bind the persistent OES texture and attach the EGLImage to it
-    glBindTexture(GL_TEXTURE_EXTERNAL_OES, m_oesTex);
-    s_glEGLImageTargetTexture2DOES(GL_TEXTURE_EXTERNAL_OES,
-                                   static_cast<GLeglImageOES>(eglImage));
-
-    bool ok = drawQuad(m_programExternalOES, m_uProjExternal, m_uTexExternal,
-                       GL_TEXTURE_EXTERNAL_OES, m_oesTex,
-                       destRect, windowWidth, windowHeight);
-
-    glBindTexture(GL_TEXTURE_EXTERNAL_OES, 0);
-    return ok;
+    if (!uploadEglImage(eglImage)) return false;
+    return drawEglImage(destRect, windowWidth, windowHeight);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -334,10 +341,8 @@ bool WaylandSurfaceRenderer::renderEglImage(EGLImage eglImage, bool /*hasAlpha*/
 // pixels into a persistent GL_TEXTURE_2D and renders with the standard 2D shader.
 // ─────────────────────────────────────────────────────────────────────────────
 
-bool WaylandSurfaceRenderer::renderCpuPixels(const uint8_t *pixels,
-                                             int srcW, int srcH,
-                                             const ViewportRect &destRect,
-                                             int windowWidth, int windowHeight) {
+bool WaylandSurfaceRenderer::uploadCpuPixels(const uint8_t *pixels,
+                                             int srcW, int srcH) {
     if (!m_initialized || !pixels || srcW <= 0 || srcH <= 0) return false;
 
     glBindTexture(GL_TEXTURE_2D, m_cpuTex);
@@ -355,10 +360,23 @@ bool WaylandSurfaceRenderer::renderCpuPixels(const uint8_t *pixels,
     }
 
     glBindTexture(GL_TEXTURE_2D, 0);
+    return true;
+}
 
+bool WaylandSurfaceRenderer::drawCpuTexture(const ViewportRect &destRect,
+                                            int windowWidth, int windowHeight) {
+    if (!m_initialized || !m_cpuTex || m_cpuTexW <= 0 || m_cpuTexH <= 0) return false;
     return drawQuad(m_program2D, m_uProj2D, m_uTex2D,
                     GL_TEXTURE_2D, m_cpuTex,
                     destRect, windowWidth, windowHeight);
+}
+
+bool WaylandSurfaceRenderer::renderCpuPixels(const uint8_t *pixels,
+                                             int srcW, int srcH,
+                                             const ViewportRect &destRect,
+                                             int windowWidth, int windowHeight) {
+    if (!uploadCpuPixels(pixels, srcW, srcH)) return false;
+    return drawCpuTexture(destRect, windowWidth, windowHeight);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

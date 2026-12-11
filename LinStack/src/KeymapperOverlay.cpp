@@ -1116,6 +1116,8 @@ void KeymapperOverlay::syncTranslatorNodes()
             }
         }
     }
+
+    emit profileNodesSynced();
 }
 
 void KeymapperOverlay::addNode(const KeyBindingNode &node)

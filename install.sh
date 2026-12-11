@@ -27,10 +27,12 @@ SCRIPT_DIR="$3"
 
 mkdir -p "$OPT_DIR/bin" "$OPT_DIR/resources" /var/lib/linstack/images \
     /usr/share/dbus-1/system.d /usr/share/dbus-1/system-services /usr/share/polkit-1/actions \
+    /etc/polkit-1/rules.d \
     /usr/share/applications /usr/local/share/applications /usr/share/icons/hicolor/512x512/apps
 
-# 1. Install binary
+# 1. Install binaries (LinStack UI client & linstack-compositor daemon)
 install -m 755 "$SRC_DIR/build/LinStack" "$OPT_DIR/bin/LinStack"
+install -m 755 "$SRC_DIR/build/linstack-compositor" "$OPT_DIR/bin/linstack-compositor"
 
 # 2. Install LinStack_core
 rm -rf "$OPT_DIR/LinStack_core"
@@ -74,6 +76,7 @@ fi
 
 # 5. Create system-wide executable symlinks
 ln -sf "$OPT_DIR/bin/LinStack" /usr/local/bin/LinStack
+ln -sf "$OPT_DIR/bin/linstack-compositor" /usr/local/bin/linstack-compositor
 ln -sf "$OPT_DIR/LinStack_core/linstack.py" /usr/local/bin/linstack
 
 # 6. Install App Icon and Desktop Launcher
@@ -126,15 +129,18 @@ if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database /usr/share/applications 2>/dev/null || true
 fi
 
-# 8. Configure systemd & D-Bus system container service
+# 8. Configure systemd, D-Bus & passwordless Polkit service rules
 CORE_DIR="$OPT_DIR/LinStack_core"
 sed "s|/usr/bin/linstack|$CORE_DIR/linstack.py|g" "$CORE_DIR/systemd/linstack-container.service" > /etc/systemd/system/linstack-container.service
 cp -f "$CORE_DIR/dbus/id.linstack.Container.conf" /usr/share/dbus-1/system.d/
 cp -f "$CORE_DIR/dbus/id.linstack.Container.policy" /usr/share/polkit-1/actions/
+cp -f "$CORE_DIR/dbus/50-linstack-service.rules" /etc/polkit-1/rules.d/50-linstack-service.rules
+chmod 0644 /etc/polkit-1/rules.d/50-linstack-service.rules
 sed "s|/usr/bin/linstack|$CORE_DIR/linstack.py|g" "$CORE_DIR/dbus/id.linstack.Container.service" > /usr/share/dbus-1/system-services/id.linstack.Container.service
 
 systemctl daemon-reload
 systemctl reload dbus.service 2>/dev/null || true
+systemctl reload polkit.service 2>/dev/null || true
 rm -f /etc/udev/rules.d/99-linstack-raw-mouse.rules
 cat > /etc/udev/rules.d/99-linstack.rules << 'UDEV_EOF'
 KERNEL=="binder*", MODE="0666"
@@ -164,10 +170,10 @@ fi
 # 9. Restore SELinux security contexts if SELinux utilities are available (Fedora/RHEL/CentOS)
 if command -v restorecon >/dev/null 2>&1; then
     echo "Applying SELinux security contexts..."
-    restorecon -Rv "$OPT_DIR" /var/lib/linstack /var/lib/misc /etc/systemd/system/linstack-container.service /usr/share/dbus-1/system* 2>/dev/null || true
+    restorecon -Rv "$OPT_DIR" /var/lib/linstack /var/lib/misc /etc/systemd/system/linstack-container.service /usr/share/dbus-1/system* /etc/polkit-1/rules.d/50-linstack-service.rules 2>/dev/null || true
 fi
 if command -v chcon >/dev/null 2>&1; then
-    chcon -t bin_t "$OPT_DIR/bin/LinStack" "$OPT_DIR/LinStack_core/linstack.py" 2>/dev/null || true
+    chcon -t bin_t "$OPT_DIR/bin/LinStack" "$OPT_DIR/bin/linstack-compositor" "$OPT_DIR/LinStack_core/linstack.py" 2>/dev/null || true
 fi
 EOF
 
@@ -197,7 +203,8 @@ sudo rm -f /etc/systemd/system/linstack-container.service
 sudo rm -f /usr/share/dbus-1/system.d/id.linstack.Container.conf
 sudo rm -f /usr/share/dbus-1/system-services/id.linstack.Container.service
 sudo rm -f /usr/share/polkit-1/actions/id.linstack.Container.policy
-sudo rm -f /usr/local/bin/LinStack /usr/local/bin/linstack
+sudo rm -f /etc/polkit-1/rules.d/50-linstack-service.rules
+sudo rm -f /usr/local/bin/LinStack /usr/local/bin/linstack-compositor /usr/local/bin/linstack
 sudo rm -f /usr/share/applications/LinStack.desktop /usr/share/applications/linstack.app.install.desktop /usr/share/icons/hicolor/512x512/apps/linstack.png
 sudo rm -f /usr/share/applications/Linstack.desktop /usr/local/share/applications/Linstack.desktop
 for dentry in Waydroid.desktop waydroid.desktop waydroid.install.desktop waydroid.app.install.desktop waydroid.market.desktop waydroid-helper.desktop; do

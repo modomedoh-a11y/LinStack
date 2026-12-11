@@ -462,7 +462,9 @@ void MainWindow::setupUi()
     connect(m_service, &LinstackService::sessionStateChanged, this, [this](LinstackService::SessionState state) {
         if (state == LinstackService::SessionState::Active) {
             m_titleBar->setEngineStatus("Session Active", true);
-            m_canvas->showToast("LinStack Android session is active and running.");
+            if (!m_service->wasAlreadyRunning()) {
+                m_canvas->showToast("LinStack Android session is active and running.");
+            }
         } else if (state == LinstackService::SessionState::Starting) {
             m_titleBar->setEngineStatus("Session Starting...", false);
             m_canvas->showToast("Spawning LinStack session process...");
@@ -512,8 +514,10 @@ void MainWindow::setupUi()
     m_healer = new SelfHealingManager(this);
     connect(m_healer, &SelfHealingManager::diagnosticsFinished, this, [this](const HealthReport &report) {
         if (report.isHealthy) {
-            m_titleBar->setEngineStatus("LinStack Ready", true);
-            m_canvas->showToast("✔ LinStack subsystems & kernel modules verified healthy.", 2500);
+            if (!m_service || !m_service->isSessionActive()) {
+                m_titleBar->setEngineStatus("LinStack Ready", true);
+                m_canvas->showToast("✔ LinStack subsystems & kernel modules verified healthy.", 2500);
+            }
             if (m_service && m_service->sessionState() == LinstackService::SessionState::Idle) {
                 m_service->startSession();
             }
@@ -532,6 +536,20 @@ void MainWindow::setupUi()
     if (!isContainerInitialized()) {
         LOG_INFO("Core", "First-run: LinStack container is not initialized. Launching native Qt Initialization Wizard...");
         QTimer::singleShot(250, this, &MainWindow::promptFirstTimeInitialization);
+    } else if (m_canvas && m_canvas->isReconnectedToActiveSession()) {
+        if (m_service) {
+            m_service->markReconnectedSession();
+        }
+        m_titleBar->setEngineStatus("Session Active", true);
+        QTimer::singleShot(200, this, [this]() {
+            if (m_canvas) {
+                m_canvas->showToast("⚡ Reconnected to existing active Android session", 4000);
+            }
+        });
+        QTimer::singleShot(3500, this, [this]() {
+            LOG_INFO("Core", "Initiating background diagnostic check...");
+            m_healer->startDiagnosticsAsync(true, this);
+        });
     } else {
         // Start Android container session immediately if already initialized
         if (m_service && m_service->sessionState() == LinstackService::SessionState::Idle) {
@@ -1266,13 +1284,27 @@ void MainWindow::paintEvent(QPaintEvent *event)
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+    if (m_isClosing) {
+        event->accept();
+        return;
+    }
+
     QSettings s("LinStack", "LinStack");
+    const int closeBehavior = qBound(0, s.value("preferences/close_behavior", 1).toInt(), 2);
 
     if (s.value("preferences/confirm_exit", true).toBool()) {
         QMessageBox confirmBox(this);
         confirmBox.setWindowTitle("Exit LinStack");
         confirmBox.setText("Are you sure you want to close LinStack?");
-        confirmBox.setInformativeText("The running Android session will be stopped.");
+        if (closeBehavior == 0) {
+            confirmBox.setInformativeText(
+                "Only the LinStack UI will be closed. The compositor, running Android session, and background service will remain active.");
+        } else if (closeBehavior == 2) {
+            confirmBox.setInformativeText(
+                "The running Android session, compositor, and container service (linstack-container.service) will be stopped.");
+        } else {
+            confirmBox.setInformativeText("The running Android session and compositor will be stopped.");
+        }
         confirmBox.setStandardButtons(QMessageBox::Yes | QMessageBox::No);
         confirmBox.setDefaultButton(QMessageBox::No);
         confirmBox.setStyleSheet(Theme::cyberEmeraldStyleSheet());
@@ -1283,6 +1315,8 @@ void MainWindow::closeEvent(QCloseEvent *event)
         }
     }
 
+    m_isClosing = true;
+
     if (s.value("preferences/remember_geometry", true).toBool()) {
         s.setValue("window/fullscreen", isFullScreen());
         if (!isFullScreen() && !isMaximized()) {
@@ -1291,15 +1325,47 @@ void MainWindow::closeEvent(QCloseEvent *event)
     }
     s.sync();
 
+    if (m_canvas && m_canvas->keymapperOverlay() && m_canvas->keymapperOverlay()->translator()) {
+        auto *tr = m_canvas->keymapperOverlay()->translator();
+        if (tr->isAimLockActive()) {
+            tr->setAimLockActive(false, -1);
+        }
+    }
+
     // Hide UI immediately for responsive user feedback
     hide();
     QApplication::processEvents();
 
-    // Gracefully stop Android session to protect user data integrity
-    unmountShared(true);
-    if (m_service) {
-        LOG_INFO("Core", "Gracefully stopping LinStack session before exit...");
-        m_service->stopSession();
+    if (closeBehavior == 0) {
+        LOG_INFO("Core", "Closing LinStack UI only (keeping linstack-compositor, Android session, and container service active)...");
+        if (m_canvas) {
+            m_canvas->detachCompositorClient();
+        }
+        if (m_service) {
+            m_service->prepareForUiOnlyExit();
+        }
+    } else if (closeBehavior == 2) {
+        unmountShared(true);
+        if (m_service) {
+            LOG_INFO("Core", "Stopping LinStack session, compositor, and linstack-container.service before exit...");
+            m_service->stopSession();
+        }
+        if (m_canvas) {
+            m_canvas->terminateCompositorDaemon();
+        }
+        if (m_service) {
+            m_service->stopContainerServiceSync();
+        }
+    } else {
+        // Gracefully stop Android session & compositor to protect user data integrity
+        unmountShared(true);
+        if (m_service) {
+            LOG_INFO("Core", "Gracefully stopping LinStack session and compositor before exit...");
+            m_service->stopSession();
+        }
+        if (m_canvas) {
+            m_canvas->terminateCompositorDaemon();
+        }
     }
 
     event->accept();

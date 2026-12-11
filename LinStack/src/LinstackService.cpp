@@ -97,17 +97,17 @@ LinstackService::LinstackService(QObject *parent)
     m_statusPollTimer->start();
 }
 
-LinstackService::~LinstackService()
+void LinstackService::stopBackgroundTimers()
 {
-    m_isStopping = true;
-    // Stop all timers to prevent UI relaunch during application shutdown
     if (m_adbPollTimer) m_adbPollTimer->stop();
     if (m_statusPollTimer) m_statusPollTimer->stop();
     if (m_sessionPollTimer) m_sessionPollTimer->stop();
     if (m_uiRetryTimer) m_uiRetryTimer->stop();
     if (m_bootWatchdogTimer) m_bootWatchdogTimer->stop();
+}
 
-    // Cleanly terminate the UI process (show-full-ui)
+void LinstackService::terminateTransientProcesses(bool includeScripts)
+{
     if (m_uiProcess && m_uiProcess->state() != QProcess::NotRunning) {
         m_uiProcess->terminate();
         if (!m_uiProcess->waitForFinished(1000)) {
@@ -116,7 +116,41 @@ LinstackService::~LinstackService()
         }
     }
 
-    // Cleanly terminate the session process (session start)
+    const QList<QProcess*> childProcs = findChildren<QProcess*>(QString(), Qt::FindDirectChildrenOnly);
+    for (QProcess *proc : childProcs) {
+        if (!proc || proc == m_sessionProcess || proc == m_uiProcess) {
+            continue;
+        }
+        if (!includeScripts && proc == m_scriptProcess) {
+            continue;
+        }
+        proc->disconnect(this);
+        if (proc->state() != QProcess::NotRunning) {
+            proc->terminate();
+            if (!proc->waitForFinished(500)) {
+                proc->kill();
+                proc->waitForFinished(300);
+            }
+        }
+    }
+}
+
+QString LinstackService::waylandDisplayName() const
+{
+    const QString envDisplay = qEnvironmentVariable("LINSTACK_WAYLAND_DISPLAY").trimmed();
+    if (!envDisplay.isEmpty()) {
+        return envDisplay;
+    }
+    const QString instanceId = qEnvironmentVariable("LINSTACK_INSTANCE_ID", QStringLiteral("0")).trimmed();
+    return QStringLiteral("wayland-linstack-%1").arg(instanceId.isEmpty() ? QStringLiteral("0") : instanceId);
+}
+
+LinstackService::~LinstackService()
+{
+    m_isStopping = true;
+    stopBackgroundTimers();
+    terminateTransientProcesses(true);
+
     if (m_sessionProcess && m_sessionProcess->state() != QProcess::NotRunning) {
         m_sessionProcess->terminate();
         if (!m_sessionProcess->waitForFinished(1500)) {
@@ -269,6 +303,45 @@ void LinstackService::stopContainerService()
     }
 }
 
+bool LinstackService::stopContainerServiceSync(int timeoutMs)
+{
+    emit logMessage("Container", "Stopping linstack-container service synchronously...");
+    LOG_INFO("Container", "Stopping linstack-container.service synchronously...");
+    setContainerState(ContainerState::Stopping);
+
+    QProcess proc;
+    if (QFileInfo::exists("/run/systemd/system")) {
+        proc.start("systemctl", QStringList() << "stop" << "linstack-container.service");
+    } else {
+        PathResolver::configureProcess(&proc, QStringList() << "container" << "stop");
+        proc.start();
+    }
+
+    if (!proc.waitForFinished(timeoutMs)) {
+        proc.kill();
+        proc.waitForFinished(500);
+        LOG_WARN("Container", "Timed out waiting for linstack-container.service to stop.");
+        setContainerState(ContainerState::Failed);
+        return false;
+    }
+
+    if (proc.exitCode() == 0) {
+        setContainerState(ContainerState::Stopped);
+        emit logMessage("Container", "linstack-container.service stopped.");
+        LOG_INFO("Container", "linstack-container.service stopped cleanly.");
+        return true;
+    }
+
+    QString err = QString::fromUtf8(proc.readAllStandardError()).trimmed();
+    if (err.isEmpty()) {
+        err = QString::fromUtf8(proc.readAllStandardOutput()).trimmed();
+    }
+    LOG_WARN("Container", QString("Failed to stop linstack-container.service (exit %1): %2")
+                              .arg(proc.exitCode()).arg(err));
+    setContainerState(ContainerState::Failed);
+    return false;
+}
+
 void LinstackService::restartContainerService()
 {
     emit logMessage("Container", "Restarting linstack-container service...");
@@ -278,16 +351,76 @@ void LinstackService::restartContainerService()
 
 bool LinstackService::isSessionRunning() const
 {
+    // Avoid waking up a stopped linstack-container.service when querying status
+    if (QFileInfo::exists("/run/systemd/system")) {
+        QProcess sysChk;
+        sysChk.start("systemctl", QStringList() << "is-active" << "--quiet" << "linstack-container.service");
+        sysChk.waitForFinished(1000);
+        if (sysChk.exitCode() != 0) {
+            return false;
+        }
+    }
+
     QProcess proc;
     PathResolver::configureProcess(&proc, QStringList() << "status");
     proc.start();
-    if (!proc.waitForFinished(1500)) {
+    if (!proc.waitForFinished(2500)) {
         proc.kill();
         proc.waitForFinished(300);
         return false;
     }
     QString output = proc.readAllStandardOutput() + proc.readAllStandardError();
-    return output.contains("RUNNING", Qt::CaseInsensitive) && !output.contains("STOPPED", Qt::CaseInsensitive);
+    return (output.contains("RUNNING", Qt::CaseInsensitive) ||
+            output.contains("FROZEN", Qt::CaseInsensitive)) &&
+           !output.contains("STOPPED", Qt::CaseInsensitive);
+}
+
+void LinstackService::markReconnectedSession()
+{
+    m_isStopping = false;
+    m_wasAlreadyRunning = true;
+    m_hasFirstFrame = true;
+    if (m_sessionPollTimer) m_sessionPollTimer->stop();
+    if (m_uiRetryTimer) m_uiRetryTimer->stop();
+    if (m_bootWatchdogTimer) m_bootWatchdogTimer->stop();
+    setContainerState(ContainerState::Running);
+    setSessionState(SessionState::Active);
+    LOG_INFO("Session", "Attached to already-running Android session via linstack-compositor.");
+
+    // If the container auto-froze in background while the UI was closed, unfreeze asynchronously.
+    QProcess *chk = new QProcess(this);
+    PathResolver::configureProcess(chk, QStringList() << "status");
+    connect(chk, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+            this, [this, chk](int, QProcess::ExitStatus) {
+        const QString out = QString::fromUtf8(chk->readAllStandardOutput() + chk->readAllStandardError());
+        chk->deleteLater();
+        if (out.contains("FROZEN", Qt::CaseInsensitive) && !m_isStopping) {
+            LOG_INFO("Session", "Reconnected container is FROZEN -> unfreezing via show-full-ui...");
+            QString runtimeDir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+            if (runtimeDir.isEmpty()) runtimeDir = "/tmp";
+            const QString waylandDisplay = waylandDisplayName();
+
+            QProcess *wake = new QProcess(this);
+            QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+            env.insert("XDG_RUNTIME_DIR", runtimeDir);
+            env.insert("WAYLAND_DISPLAY", waylandDisplay);
+            env.insert("LINSTACK_WAYLAND_DISPLAY", waylandDisplay);
+            wake->setProcessEnvironment(env);
+            PathResolver::configureProcess(wake, QStringList() << "show-full-ui");
+            connect(wake, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+                    wake, &QProcess::deleteLater);
+            wake->start();
+        }
+    });
+    chk->start();
+}
+
+void LinstackService::prepareForUiOnlyExit()
+{
+    m_isStopping = true;
+    stopBackgroundTimers();
+    terminateTransientProcesses(false);
+    LOG_INFO("Session", "UI-only exit prepared: kept linstack-compositor, Android session, and linstack-container.service alive.");
 }
 
 void LinstackService::setHasFirstFrame(bool hasFrame)
@@ -300,7 +433,7 @@ void LinstackService::setHasFirstFrame(bool hasFrame)
         if (m_bootWatchdogTimer) {
             m_bootWatchdogTimer->stop();
         }
-        LOG_INFO("Session", "First Android surface frame committed! Stopping show-full-ui retries & 30s boot watchdog.");
+        LOG_INFO("Session", "First Android surface frame committed! Stopping show-full-ui retries & boot watchdog.");
     }
 }
 
@@ -312,13 +445,14 @@ void LinstackService::startSession()
         return;
     }
 
+    if (m_hasFirstFrame) {
+        markReconnectedSession();
+        return;
+    }
+
     QString runtimeDir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
     if (runtimeDir.isEmpty()) runtimeDir = "/tmp";
-
-    // Set WAYLAND_DISPLAY and XDG_RUNTIME_DIR in process environment
-    qputenv("WAYLAND_DISPLAY", "wayland-linstack-0");
-    qputenv("LINSTACK_WAYLAND_DISPLAY", "wayland-linstack-0");
-    qputenv("XDG_RUNTIME_DIR", runtimeDir.toUtf8());
+    const QString waylandDisplay = waylandDisplayName();
 
     // 1. Ensure container service (linstack-container) is active before setting properties and starting session
     if (QFileInfo::exists("/run/systemd/system")) {
@@ -327,10 +461,49 @@ void LinstackService::startSession()
         sysChk.waitForFinished(1000);
         if (sysChk.exitCode() != 0) {
             LOG_INFO("Container", "Starting linstack-container.service before configuring display resolution...");
+            emit logMessage("Container", "Starting linstack-container.service...");
+            setContainerState(ContainerState::Starting);
             QProcess sysStart;
             sysStart.start("systemctl", QStringList() << "start" << "linstack-container.service");
-            sysStart.waitForFinished(4000);
+            if (!sysStart.waitForFinished(10000)) {
+                LOG_WARN("Container", "Timed out waiting for linstack-container.service to start.");
+                sysStart.kill();
+                sysStart.waitForFinished(500);
+                setContainerState(ContainerState::Failed);
+            } else if (sysStart.exitCode() == 0) {
+                LOG_INFO("Container", "linstack-container.service started successfully.");
+                setContainerState(ContainerState::Running);
+            } else {
+                const QString err = QString::fromUtf8(sysStart.readAllStandardError()).trimmed();
+                LOG_WARN("Container", QString("Failed to start linstack-container.service (exit %1): %2")
+                                          .arg(sysStart.exitCode()).arg(err));
+                setContainerState(ContainerState::Failed);
+            }
+        } else {
+            setContainerState(ContainerState::Running);
         }
+    }
+
+    // Pre-flight check
+    KernelDiagnostic diag = runKernelDiagnostics();
+    if (!diag.binderFound) {
+        emit errorOccurred(ServiceError::KernelBinderMissing,
+                           "Cannot start LinStack session: Linux kernel binder driver is not loaded.",
+                           diag.remediationCommands);
+        setSessionState(SessionState::Failed);
+        return;
+    }
+
+    // If session is already running: mark active and display cleanly
+    m_wasAlreadyRunning = isSessionRunning();
+    if (m_wasAlreadyRunning) {
+        LOG_INFO("Session", "Active LinStack container session detected (RUNNING).");
+        emit logMessage("Session", "Active session running. Connecting to existing Android display...");
+        setSessionState(SessionState::Active);
+        if (!m_hasFirstFrame) {
+            launchFullUi();
+        }
+        return;
     }
 
     // 2. Synchronously configure Android display dimensions (width & height) prior to session boot
@@ -359,38 +532,18 @@ void LinstackService::startSession()
         PathResolver::startDetachedLinstack(QStringList() << "prop" << "set" << "persist.linstack.height" << QString::number(m_desiredHeight));
     }
 
-    // Pre-flight check
-    KernelDiagnostic diag = runKernelDiagnostics();
-    if (!diag.binderFound) {
-        emit errorOccurred(ServiceError::KernelBinderMissing,
-                           "Cannot start LinStack session: Linux kernel binder driver is not loaded.",
-                           diag.remediationCommands);
-        setSessionState(SessionState::Failed);
-        return;
-    }
-
-    // Start 30-second boot watchdog timer (stops automatically once Android UI frame appears)
+    // Start 150-second boot watchdog timer (cold LXC Android boot takes ~45-90s; stops once UI frame appears)
     if (!m_bootWatchdogTimer) {
         m_bootWatchdogTimer = new QTimer(this);
         m_bootWatchdogTimer->setSingleShot(true);
         connect(m_bootWatchdogTimer, &QTimer::timeout, this, &LinstackService::handleBootWatchdogTimeout);
     }
     if (!m_hasFirstFrame) {
-        m_bootWatchdogTimer->start(30000);
+        m_bootWatchdogTimer->start(150000);
     }
 
-    // If session is already running: display it immediately first; 30s watchdog will restart if it stays hung
-    m_wasAlreadyRunning = isSessionRunning();
-    if (m_wasAlreadyRunning) {
-        LOG_INFO("Session", "Active LinStack container session detected (RUNNING). Attempting to display existing session immediately...");
-        emit logMessage("Session", "Active session running. Triggering show-full-ui immediately...");
-        setSessionState(SessionState::Active);
-        launchFullUi();
-        return;
-    }
-
-    emit logMessage("Session", "Spawning LinStack session (linstack session start)...");
-    LOG_INFO("Session", "Spawning LinStack session (linstack session start) on wayland-linstack-0...");
+    emit logMessage("Session", "Spawning detached LinStack session (linstack session start)...");
+    LOG_INFO("Session", QString("Spawning detached LinStack session (linstack session start) on %1...").arg(waylandDisplay));
     setSessionState(SessionState::Starting);
 
     if (m_sessionProcess) {
@@ -399,28 +552,42 @@ void LinstackService::startSession()
             m_sessionProcess->waitForFinished(500);
         }
         m_sessionProcess->deleteLater();
+        m_sessionProcess = nullptr;
     }
 
-    m_sessionProcess = new QProcess(this);
-    connect(m_sessionProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
-            this, &LinstackService::handleSessionProcessFinished);
-    connect(m_sessionProcess, &QProcess::errorOccurred,
-            this, &LinstackService::handleSessionProcessError);
-    connect(m_sessionProcess, &QProcess::readyReadStandardOutput,
-            this, &LinstackService::handleSessionStdout);
-    connect(m_sessionProcess, &QProcess::readyReadStandardError,
-            this, &LinstackService::handleSessionStderr);
+    const QString sessionLogPath = PathResolver::userStateDir() + "/session_daemon.log";
+    {
+        QFile logFile(sessionLogPath);
+        if (logFile.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+            const QString header = QString("=== LinStack session start (%1 | display: %2) ===\n")
+                                       .arg(QDateTime::currentDateTime().toString(Qt::ISODate), waylandDisplay);
+            logFile.write(header.toUtf8());
+            logFile.close();
+        }
+    }
 
-    PathResolver::configureProcess(m_sessionProcess, QStringList() << "session" << "start");
-
-    // Configure Wayland display for embedded compositor session
+    QProcess sessionProc;
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert("XDG_RUNTIME_DIR", runtimeDir);
-    env.insert("WAYLAND_DISPLAY", "wayland-linstack-0");
-    env.insert("LINSTACK_WAYLAND_DISPLAY", "wayland-linstack-0");
-    m_sessionProcess->setProcessEnvironment(env);
+    env.insert("WAYLAND_DISPLAY", waylandDisplay);
+    env.insert("LINSTACK_WAYLAND_DISPLAY", waylandDisplay);
+    sessionProc.setProcessEnvironment(env);
+    PathResolver::configureProcess(&sessionProc, QStringList() << "session" << "start");
+    sessionProc.setStandardInputFile(QProcess::nullDevice());
+    sessionProc.setStandardOutputFile(sessionLogPath, QIODevice::Append);
+    sessionProc.setStandardErrorFile(sessionLogPath, QIODevice::Append);
 
-    m_sessionProcess->start();
+    qint64 detachedPid = 0;
+    if (!sessionProc.startDetached(&detachedPid)) {
+        LOG_WARN("Session", "Failed to start detached LinStack session process.");
+        setSessionState(SessionState::Failed);
+        emit errorOccurred(ServiceError::LinstackSessionFailed,
+                           "Failed to launch LinStack session process.",
+                           QStringList{"linstack log", "systemctl status linstack-container", "linstack session stop"});
+        return;
+    }
+    LOG_INFO("Session", QString("Started detached LinStack session process (PID %1, log: %2)")
+                            .arg(detachedPid).arg(sessionLogPath));
 
     // Start poll timer to wait for session RUNNING state before launching show-full-ui
     if (!m_sessionPollTimer) {
@@ -446,9 +613,10 @@ void LinstackService::checkSessionStartupStatus()
 
 void LinstackService::launchFullUi()
 {
-    if (m_isStopping) return;
+    if (m_isStopping || m_hasFirstFrame) return;
     QString runtimeDir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
     if (runtimeDir.isEmpty()) runtimeDir = "/tmp";
+    const QString waylandDisplay = waylandDisplayName();
 
     if (!m_uiProcess) {
         m_uiProcess = new QProcess(this);
@@ -466,13 +634,14 @@ void LinstackService::launchFullUi()
                 LOG_WARN("UI[STDERR]", err);
 
                 // If session is already tracked/running, wake Android display surface by launching Settings
-                if (err.contains("Already tracking a session", Qt::CaseInsensitive)) {
+                if (err.contains("Already tracking a session", Qt::CaseInsensitive) && !m_hasFirstFrame) {
                     LOG_INFO("UI", "Session already tracked -> waking Android display surface via app launch...");
+                    const QString wakeWaylandDisplay = waylandDisplayName();
                     QProcess *wakeProc = new QProcess(this);
                     QProcessEnvironment wakeEnv = QProcessEnvironment::systemEnvironment();
                     wakeEnv.insert("XDG_RUNTIME_DIR", runtimeDir);
-                    wakeEnv.insert("WAYLAND_DISPLAY", "wayland-linstack-0");
-                    wakeEnv.insert("LINSTACK_WAYLAND_DISPLAY", "wayland-linstack-0");
+                    wakeEnv.insert("WAYLAND_DISPLAY", wakeWaylandDisplay);
+                    wakeEnv.insert("LINSTACK_WAYLAND_DISPLAY", wakeWaylandDisplay);
                     wakeProc->setProcessEnvironment(wakeEnv);
                     PathResolver::configureProcess(wakeProc, QStringList() << "app" << "launch" << "com.android.settings");
                     connect(wakeProc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), wakeProc, &QProcess::deleteLater);
@@ -490,11 +659,11 @@ void LinstackService::launchFullUi()
     if (m_uiProcess->state() != QProcess::NotRunning) {
         LOG_INFO("UI", "show-full-ui process is already running.");
     } else {
-        LOG_INFO("UI", "Spawning linstack show-full-ui with WAYLAND_DISPLAY=wayland-linstack-0...");
+        LOG_INFO("UI", QString("Spawning linstack show-full-ui with WAYLAND_DISPLAY=%1...").arg(waylandDisplay));
         QProcessEnvironment uiEnv = QProcessEnvironment::systemEnvironment();
         uiEnv.insert("XDG_RUNTIME_DIR", runtimeDir);
-        uiEnv.insert("WAYLAND_DISPLAY", "wayland-linstack-0");
-        uiEnv.insert("LINSTACK_WAYLAND_DISPLAY", "wayland-linstack-0");
+        uiEnv.insert("WAYLAND_DISPLAY", waylandDisplay);
+        uiEnv.insert("LINSTACK_WAYLAND_DISPLAY", waylandDisplay);
         m_uiProcess->setProcessEnvironment(uiEnv);
         PathResolver::configureProcess(m_uiProcess, QStringList() << "show-full-ui");
         m_uiProcess->start();
@@ -517,7 +686,7 @@ void LinstackService::retryFullUi()
     if (m_hasFirstFrame) {
         m_uiRetryCount = 0;
         if (m_uiRetryTimer) m_uiRetryTimer->stop();
-    if (m_bootWatchdogTimer) m_bootWatchdogTimer->stop();
+        if (m_bootWatchdogTimer) m_bootWatchdogTimer->stop();
         return;
     }
 
@@ -537,8 +706,8 @@ void LinstackService::handleBootWatchdogTimeout()
     if (m_hasFirstFrame || m_isStopping) {
         return;
     }
-    LOG_WARN("Session", "30-second boot watchdog expired without Android UI frame (hung/already tracking session). Restarting session...");
-    emit logMessage("Session", "Session hung for 30s without display. Restarting Android session...");
+    LOG_WARN("Session", "150-second boot watchdog expired without Android UI frame (hung/already tracking session). Restarting session...");
+    emit logMessage("Session", "Session hung for 150s without display. Restarting Android session...");
     m_wasAlreadyRunning = false;
     stopSession();
     QTimer::singleShot(1500, this, &LinstackService::startSession);
@@ -547,34 +716,15 @@ void LinstackService::handleBootWatchdogTimeout()
 void LinstackService::stopSession()
 {
     m_isStopping = true;
+    m_wasAlreadyRunning = false;
     emit logMessage("Session", "Stopping LinStack session...");
     LOG_INFO("Session", "Stopping LinStack session...");
     setSessionState(SessionState::Stopping);
 
-    if (m_adbPollTimer) {
-        m_adbPollTimer->stop();
-    }
-    if (m_statusPollTimer) {
-        m_statusPollTimer->stop();
-    }
-    if (m_sessionPollTimer) {
-        m_sessionPollTimer->stop();
-    }
-    if (m_uiRetryTimer) {
-        m_uiRetryTimer->stop();
-    }
-    if (m_bootWatchdogTimer) {
-        m_bootWatchdogTimer->stop();
-    }
+    stopBackgroundTimers();
     m_hasFirstFrame = false;
 
-    if (m_uiProcess && m_uiProcess->state() != QProcess::NotRunning) {
-        m_uiProcess->terminate();
-        if (!m_uiProcess->waitForFinished(1000)) {
-            m_uiProcess->kill();
-            m_uiProcess->waitForFinished(500);
-        }
-    }
+    terminateTransientProcesses(false);
 
     if (m_sessionProcess && m_sessionProcess->state() != QProcess::NotRunning) {
         m_sessionProcess->terminate();
@@ -658,9 +808,22 @@ void LinstackService::handleSessionStderr()
 
 void LinstackService::refreshStatus()
 {
-    if (m_sessionState == SessionState::Starting || m_sessionState == SessionState::Stopping) return;
+    if (m_isStopping || m_sessionState == SessionState::Starting || m_sessionState == SessionState::Stopping) return;
+    if (m_statusProcess && m_statusProcess->state() != QProcess::NotRunning) return;
+
+    if (QFileInfo::exists("/run/systemd/system")) {
+        QProcess sysChk;
+        sysChk.start("systemctl", QStringList() << "is-active" << "--quiet" << "linstack-container.service");
+        sysChk.waitForFinished(800);
+        if (sysChk.exitCode() != 0) {
+            setContainerState(ContainerState::Stopped);
+            return;
+        }
+    }
+
     // Check linstack status non-blocking
     auto *statusProc = new QProcess(this);
+    m_statusProcess = statusProc;
     connect(statusProc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
             this, [this, statusProc](int exitCode, QProcess::ExitStatus) {
         if (exitCode == 0) {
@@ -1035,10 +1198,11 @@ void LinstackService::executeInstallProcess(const QString &apkPath)
     // Ensure session environment variables (XDG_RUNTIME_DIR, WAYLAND_DISPLAY) are active
     QString runtimeDir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
     if (runtimeDir.isEmpty()) runtimeDir = "/tmp";
+    const QString waylandDisplay = waylandDisplayName();
     QProcessEnvironment env = proc->processEnvironment();
     env.insert("XDG_RUNTIME_DIR", runtimeDir);
-    env.insert("WAYLAND_DISPLAY", "wayland-linstack-0");
-    env.insert("LINSTACK_WAYLAND_DISPLAY", "wayland-linstack-0");
+    env.insert("WAYLAND_DISPLAY", waylandDisplay);
+    env.insert("LINSTACK_WAYLAND_DISPLAY", waylandDisplay);
     proc->setProcessEnvironment(env);
 
     proc->start();

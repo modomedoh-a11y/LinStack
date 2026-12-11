@@ -184,7 +184,7 @@ private:
             if (m_clientFd >= 0) {
                 m_pendingCommit = true;
             } else {
-                // Idle (no UI client): answer frame callback immediately with 0% GPU/EGL/copy work
+                // Idle (no UI client): answer frame callback immediately with 0% GPU/copy overhead
                 // so Android SurfaceFlinger/hwcomposer never blocks waiting on wl_surface.frame.
                 wlr_bridge_surface_send_frame_done(renderSurf);
                 m_compositor->flush();
@@ -223,6 +223,22 @@ private:
         }
     }
 
+    void currentInputState(bool &locked, bool &smartCast, float &anchorX, float &anchorY) const {
+        locked = false;
+        smartCast = false;
+        anchorX = 0.5f;
+        anchorY = 0.5f;
+        if (!m_inputMapper) return;
+        locked = m_inputMapper->isAimLockActive() || m_inputMapper->isFreeLookActive();
+        smartCast = m_inputMapper->isSmartCasting();
+        if (const auto *aim = m_inputMapper->activeAimNode()) {
+            anchorX = aim->centerX;
+            anchorY = aim->centerY;
+        } else if (const auto *fl = m_inputMapper->activeFreeLookNode()) {
+            anchorX = fl->centerX;
+            anchorY = fl->centerY;
+        }
+    }
     void closeClient() {
         if (m_clientFd >= 0) {
             ::close(m_clientFd);
@@ -283,17 +299,11 @@ private:
 
     void sendInputStateIfChanged(bool force = false) {
         if (m_clientFd < 0 || !m_inputMapper) return;
-        const bool locked = m_inputMapper->isAimLockActive() || m_inputMapper->isFreeLookActive();
-        const bool smartCast = m_inputMapper->isSmartCasting();
+        bool locked = false;
+        bool smartCast = false;
         float anchorX = 0.5f;
         float anchorY = 0.5f;
-        if (const auto *aim = m_inputMapper->activeAimNode()) {
-            anchorX = aim->centerX;
-            anchorY = aim->centerY;
-        } else if (const auto *fl = m_inputMapper->activeFreeLookNode()) {
-            anchorX = fl->centerX;
-            anchorY = fl->centerY;
-        }
+        currentInputState(locked, smartCast, anchorX, anchorY);
 
         if (!force &&
             locked == m_lastSentAimLocked &&
@@ -346,6 +356,7 @@ private:
 
         struct wlr_surface *renderSurf = m_compositor ? m_compositor->getRenderableSurface() : nullptr;
         if (!renderSurf || !wlr_bridge_surface_has_buffer(renderSurf)) {
+            m_pendingCommit = false;
             return;
         }
 
@@ -443,6 +454,11 @@ private:
             m_lastExportUs = nowUs;
             wlr_bridge_surface_send_frame_done(renderSurf);
             m_compositor->flush();
+        } else if (m_clientFd >= 0) {
+            // Avoid spinning poll(..., 0) when surface temporarily lacks exportable texture.
+            m_pendingCommit = false;
+            wlr_bridge_surface_send_frame_done(renderSurf);
+            m_compositor->flush();
         }
     }
 
@@ -520,6 +536,7 @@ private:
                     aim.sensitivityX = sn.sensitivityX;
                     aim.sensitivityY = sn.sensitivityY;
                     aim.acceleration = (sn.acceleration != 0);
+                    aim.tweak = sn.tweak;
                     m_inputMapper->addAimNode(aim);
                     break;
                 }
@@ -604,6 +621,12 @@ private:
                         renderSurf = m_compositor ? m_compositor->getRenderableSurface() : nullptr;
                         m_hasActiveSurface = (renderSurf != nullptr && wlr_bridge_surface_has_buffer(renderSurf));
 
+                        bool locked = false;
+                        bool smartCast = false;
+                        float anchorX = 0.5f;
+                        float anchorY = 0.5f;
+                        currentInputState(locked, smartCast, anchorX, anchorY);
+
                         DaemonHelloPayload reply{};
                         reply.version = kIpcVersion;
                         reply.compositorPid = static_cast<uint32_t>(::getpid());
@@ -612,10 +635,10 @@ private:
                         reply.fps = static_cast<uint32_t>(m_effectiveFps);
                         reply.hasWaylandClient = m_hasWaylandClient ? 1 : 0;
                         reply.hasActiveSurface = m_hasActiveSurface ? 1 : 0;
-                        reply.aimLocked = (m_inputMapper && (m_inputMapper->isAimLockActive() || m_inputMapper->isFreeLookActive())) ? 1 : 0;
-                        reply.smartCasting = (m_inputMapper && m_inputMapper->isSmartCasting()) ? 1 : 0;
-                        reply.aimAnchorX = 0.5f;
-                        reply.aimAnchorY = 0.5f;
+                        reply.aimLocked = locked ? 1 : 0;
+                        reply.smartCasting = smartCast ? 1 : 0;
+                        reply.aimAnchorX = anchorX;
+                        reply.aimAnchorY = anchorY;
                         sendIpcPacket(m_clientFd, MsgType::DaemonHello, &reply, sizeof(reply));
 
                         if (m_hasActiveSurface) {
@@ -828,7 +851,6 @@ private:
                 processClientMessages();
             }
 
-            // Always dispatch Wayland events cleanly
             m_compositor->dispatch(0);
             if (wlIdx >= 0 && (pfds[wlIdx].revents & (POLLERR | POLLHUP))) {
                 break;

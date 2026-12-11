@@ -29,13 +29,12 @@
 #include <cstdint>
 
 #include "Theme.h"
+#include "CompositorIpcProtocol.h"
 
 class KeymapperOverlay;
 class UInputTouchBridge;
-class EmbeddedCompositor;
 class WaylandSurfaceRenderer;
 class AspectRatioWindow;
-class InputMapper;
 struct ViewportRect;
 
 struct AndroidAppEntry {
@@ -86,12 +85,14 @@ public:
     void launchAndEmbedApp(const QString &packageName, const QString &displayName);
 
     void initWaylandCompositor();
+    void detachCompositorClient();
+    bool terminateCompositorDaemon(int timeoutMs = 2000);
+    bool isReconnectedToActiveSession() const { return m_reconnectedActiveSession; }
+    bool isCompositorConnected() const { return m_ipcFd >= 0; }
     void sendWaylandSystemKey(uint32_t evdevKeyCode);
     void sendWaylandRecents();
     QString waylandSocketName() const { return m_waylandSocketName; }
-    EmbeddedCompositor *compositor() const { return m_compositor.get(); }
     AspectRatioWindow *aspectRatioWindow() const { return m_aspectRatio.get(); }
-    InputMapper *inputMapper() const { return m_inputMapper.get(); }
 
     // Aim Lock Mode (anchored at the AimLock node position, no right-click toggle)
     bool isAimModeActive() const { return m_aimModeActive; }
@@ -130,19 +131,78 @@ private slots:
     void handleAppCardClicked(const QString &packageName, const QString &displayName);
 
 private:
+    enum class CachedFrameMode {
+        None,
+        DmaBufEgl,
+        CpuShm
+    };
+
+    struct PendingRemoteFrame {
+        linstack::ipc::FramePayload meta{};
+        std::vector<int> fds;
+        bool valid = false;
+
+        PendingRemoteFrame() = default;
+        PendingRemoteFrame(const PendingRemoteFrame &) = delete;
+        PendingRemoteFrame &operator=(const PendingRemoteFrame &) = delete;
+        PendingRemoteFrame(PendingRemoteFrame &&other) noexcept
+            : meta(other.meta), fds(std::move(other.fds)), valid(other.valid) {
+            other.fds.clear();
+            other.valid = false;
+        }
+        PendingRemoteFrame &operator=(PendingRemoteFrame &&other) noexcept {
+            if (this != &other) {
+                clear();
+                meta = other.meta;
+                fds = std::move(other.fds);
+                valid = other.valid;
+                other.fds.clear();
+                other.valid = false;
+            }
+            return *this;
+        }
+
+        void clear();
+        ~PendingRemoteFrame() { clear(); }
+    };
+
     void setupUi();
     QWidget *createHomeScreen();
     void rebuildAppsGrid();
     QWidget *createAppCard(const AndroidAppEntry &app);
     void updateCanvasGeometry();
+    void cleanupGlResources();
+    bool tryConnectCompositorSocket();
+    void processCompositorMessages();
+    void sendGeometryToCompositor();
+    void sendProfileToCompositor();
+    void sendMouseEventToCompositor(uint8_t action, int button, int x, int y, float dx, float dy);
+    void sendKeyEventToCompositor(uint32_t scanCode, bool pressed);
+    void sendFrameAckToCompositor(uint64_t frameSeq, bool importFailed);
 
-    std::unique_ptr<EmbeddedCompositor> m_compositor;
     std::unique_ptr<WaylandSurfaceRenderer> m_surfaceRenderer;
     std::unique_ptr<AspectRatioWindow> m_aspectRatio;
-    std::unique_ptr<InputMapper> m_inputMapper;
-    QSocketNotifier *m_waylandNotifier = nullptr;
-    QTimer *m_waylandDispatchTimer = nullptr;
-    QTimer *m_inputTickTimer = nullptr;
+
+    int m_ipcFd = -1;
+    qint64 m_compositorPid = 0;
+    QString m_instanceId = QStringLiteral("0");
+    QString m_compositorSocketPath;
+    QSocketNotifier *m_ipcNotifier = nullptr;
+    linstack::ipc::IpcStreamReader m_ipcReader;
+
+    PendingRemoteFrame m_pendingFrame;
+    uint64_t m_renderedFrameSeq = 0;
+    CachedFrameMode m_cachedFrameMode = CachedFrameMode::None;
+    void *m_cachedEglImage = nullptr;
+    void *m_cachedEglDpy = nullptr;
+    QMetaObject::Connection m_glCtxDestroyConn;
+    int m_cachedFrameW = 0;
+    int m_cachedFrameH = 0;
+
+    bool m_reconnectedActiveSession = false;
+    bool m_remoteWaylandClientConnected = false;
+    bool m_remoteSmartCasting = false;
+    bool m_leftMouseDown = false;
 
     QStackedWidget *m_stack = nullptr;
     QWidget *m_homeWidget = nullptr;
@@ -178,7 +238,6 @@ private:
     QRect m_viewportRect;
 
     QList<AndroidAppEntry> m_installedApps;
-    std::vector<uint8_t> m_cpuReadbackBuffer;
 };
 
 #endif // ANDROIDCANVAS_H
