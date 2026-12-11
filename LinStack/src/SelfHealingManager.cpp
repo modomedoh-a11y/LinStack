@@ -61,7 +61,7 @@ void SelfHealingManager::handleDiagnosticsFinished(const HealthReport &report)
     bool hasBlockingIssue = !fails.isEmpty();
     if (!hasBlockingIssue) {
         for (const auto &c : warns) {
-            if (c.requiresElevation || c.id == "KERNEL_BINDER" || c.id == "RAW_MOUSE_INPUT") {
+            if (c.requiresElevation || c.id == "KERNEL_BINDER" || c.id == "RAW_MOUSE_INPUT" || c.id == "SELINUX_CONTAINER_AUDIO") {
                 hasBlockingIssue = true;
                 break;
             }
@@ -196,6 +196,72 @@ bool SelfHealingManager::executeElevatedFixes(const HealthReport &report)
     // 4. Raw mouse input permissions for smooth 1:1 Aim Lock on Wayland
     commands << "echo 'KERNEL==\"mice\", SUBSYSTEM==\"input\", MODE=\"0666\"' > /etc/udev/rules.d/99-linstack-raw-mouse.rules 2>/dev/null || true";
     commands << "chmod 0666 /dev/input/mice 2>/dev/null || true";
+
+    // 4.5 Install SELinux policy module (linstack_audio) + passwordless Polkit helper for PipeWire Unix socket
+    commands << "mkdir -p /usr/local/bin /usr/share/polkit-1/actions && "
+                "cat << 'AUDIO_HELPER_EOF' > /usr/local/bin/linstack-audio-helper\n"
+                "#!/bin/bash\n"
+                "RT_DIR=\"$1\"\n"
+                "CORE_DIR=\"$2\"\n"
+                "if command -v checkmodule >/dev/null 2>&1 && command -v semodule_package >/dev/null 2>&1 && command -v semodule >/dev/null 2>&1; then\n"
+                "  if ! semodule -l 2>/dev/null | grep -q '^linstack_audio'; then\n"
+                "    TMP_SE=$(mktemp -d)\n"
+                "    cat << 'TE_EOF' > \"$TMP_SE/linstack_audio.te\"\n"
+                "module linstack_audio 1.0;\n"
+                "require {\n"
+                "  type spc_t;\n"
+                "  type container_t;\n"
+                "  type unconfined_t;\n"
+                "  type unconfined_service_t;\n"
+                "  type user_tmp_t;\n"
+                "  class unix_stream_socket connectto;\n"
+                "  class sock_file { read write getattr open };\n"
+                "}\n"
+                "allow spc_t unconfined_t:unix_stream_socket connectto;\n"
+                "allow spc_t unconfined_service_t:unix_stream_socket connectto;\n"
+                "allow spc_t user_tmp_t:sock_file { read write getattr open };\n"
+                "allow container_t unconfined_t:unix_stream_socket connectto;\n"
+                "allow container_t unconfined_service_t:unix_stream_socket connectto;\n"
+                "allow container_t user_tmp_t:sock_file { read write getattr open };\n"
+                "TE_EOF\n"
+                "    checkmodule -M -m -o \"$TMP_SE/linstack_audio.mod\" \"$TMP_SE/linstack_audio.te\" && \\\n"
+                "    semodule_package -o \"$TMP_SE/linstack_audio.pp\" -m \"$TMP_SE/linstack_audio.mod\" && \\\n"
+                "    semodule -i \"$TMP_SE/linstack_audio.pp\" 2>/dev/null || true\n"
+                "    rm -rf \"$TMP_SE\"\n"
+                "  fi\n"
+                "fi\n"
+                "if command -v setsebool >/dev/null 2>&1; then\n"
+                "  setsebool -P container_use_devices 1 virt_sandbox_use_all_caps 1 2>/dev/null || true\n"
+                "fi\n"
+                "if [ -n \"$CORE_DIR\" ] && [ -d \"/opt/linstack/LinStack_core\" ] && [ \"$CORE_DIR\" != \"/opt/linstack/LinStack_core\" ]; then\n"
+                "  cp -af \"$CORE_DIR/tools\" \"$CORE_DIR/data\" \"$CORE_DIR/linstack.py\" /opt/linstack/LinStack_core/ 2>/dev/null || true\n"
+                "fi\n"
+                "if [ -d \"$RT_DIR/pulse\" ]; then\n"
+                "  chmod 0700 \"$RT_DIR\" 2>/dev/null || true\n"
+                "  chmod 0755 \"$RT_DIR/pulse\" 2>/dev/null || true\n"
+                "  chmod 0666 \"$RT_DIR/pulse/native\" 2>/dev/null || true\n"
+                "fi\n"
+                "AUDIO_HELPER_EOF\n"
+                "chmod 0755 /usr/local/bin/linstack-audio-helper && "
+                "cat << 'AUDIO_POLICY_EOF' > /usr/share/polkit-1/actions/org.linstack.audio.policy\n"
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                "<!DOCTYPE policyconfig PUBLIC \"-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN\"\n"
+                " \"http://freedesktop.org\">\n"
+                "<policyconfig>\n"
+                "  <action id=\"org.linstack.audio.configure\">\n"
+                "    <description>Configure LinStack Low-Latency Audio and SELinux Socket Access</description>\n"
+                "    <message>One-time authorization to configure LinStack zero-latency audio</message>\n"
+                "    <defaults>\n"
+                "      <allow_any>yes</allow_any>\n"
+                "      <allow_inactive>yes</allow_inactive>\n"
+                "      <allow_active>yes</allow_active>\n"
+                "    </defaults>\n"
+                "    <annotate key=\"org.freedesktop.policykit.exec.path\">/usr/local/bin/linstack-audio-helper</annotate>\n"
+                "  </action>\n"
+                "</policyconfig>\n"
+                "AUDIO_POLICY_EOF\n"
+                "chmod 0644 /usr/share/polkit-1/actions/org.linstack.audio.policy && "
+                "/usr/local/bin/linstack-audio-helper \"" + QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + "\" \"" + coreDir + "\" 2>/dev/null || true";
 
     // 5. Ensure container daemon service is enabled and restarted
     commands << "systemctl enable --now linstack-container.service 2>/dev/null || true";

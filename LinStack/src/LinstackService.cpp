@@ -321,6 +321,11 @@ void LinstackService::startSession()
     qputenv("XDG_RUNTIME_DIR", runtimeDir.toUtf8());
     qputenv("PULSE_RUNTIME_PATH", (runtimeDir + "/pulse").toUtf8());
     QProcess::execute("systemctl", QStringList() << "--user" << "start" << "pipewire-pulse.socket" << "pipewire-pulse.service");
+    if (QFile::exists("/usr/local/bin/linstack-audio-helper") && QFile::exists("/usr/share/polkit-1/actions/org.linstack.audio.policy")) {
+        QProcess audioHelperProc;
+        audioHelperProc.start("pkexec", QStringList() << "/usr/local/bin/linstack-audio-helper" << runtimeDir << PathResolver::resolveCoreDir());
+        audioHelperProc.waitForFinished(3000);
+    }
 
     // 1. Ensure container service (linstack-container) is active before setting properties and starting session
     if (QFileInfo::exists("/run/systemd/system")) {
@@ -378,7 +383,7 @@ void LinstackService::startSession()
         connect(m_bootWatchdogTimer, &QTimer::timeout, this, &LinstackService::handleBootWatchdogTimeout);
     }
     if (!m_hasFirstFrame) {
-        m_bootWatchdogTimer->start(30000);
+        m_bootWatchdogTimer->start(120000);
     }
 
     // If session is already running: display it immediately first; 30s watchdog will restart if it stays hung

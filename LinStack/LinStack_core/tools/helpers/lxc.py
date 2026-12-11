@@ -245,20 +245,18 @@ def generate_session_lxc_config(args, session):
     if wayland_socket_name != "wayland-0":
         make_entry(wayland_host_socket, user_run_dir + "/" + wayland_socket_name)
 
-    # Make sure PULSE_RUNTIME_DIR exists and pre-create target in rootfs
+    # Make sure PULSE_RUNTIME_DIR exists inside rootfs and bind socket cleanly
     pulse_dir = session.get("pulse_runtime_path")
     if not pulse_dir or pulse_dir == "None":
         pulse_dir = os.path.join(session.get("xdg_runtime_dir", f"/run/user/{user_id}"), "pulse")
     pulse_host_socket = os.path.realpath(os.path.join(pulse_dir, "native"))
     pulse_container_dir = tools.config.defaults["container_pulse_runtime_path"].lstrip("/")
     pulse_container_socket = pulse_container_dir + "/native"
-    try:
-        os.makedirs(os.path.join(rootfs_dir, pulse_container_dir), exist_ok=True)
-        open(os.path.join(rootfs_dir, pulse_container_socket), "a").close()
-    except Exception as e:
-        logging.debug("Could not pre-touch PulseAudio mount target in rootfs: %s", e)
-    if not make_entry(pulse_host_socket, pulse_container_socket):
-        logging.warning("PulseAudio socket not found at %s; audio may be unavailable", pulse_host_socket)
+    if os.path.exists(pulse_host_socket):
+        with suppress(Exception):
+            os.makedirs(os.path.join(rootfs_dir, pulse_container_dir), exist_ok=True)
+            open(os.path.join(rootfs_dir, pulse_container_socket), "a").close()
+        add_node_entry(nodes, pulse_host_socket, pulse_container_socket, "none", "bind,create=file 0 0", check=False)
 
     if not make_entry(session["linstack_data"], "data", options="rbind 0 0"):
         raise OSError("Failed to bind userdata")

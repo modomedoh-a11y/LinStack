@@ -449,6 +449,46 @@ void DiagnosticsWorker::performChecks()
 
     {
         DiagnosticCheckResult r;
+        r.id = "SELINUX_CONTAINER_AUDIO";
+        r.category = DiagnosticCategory::ServiceSocket;
+        r.name = "SELinux & Polkit Zero-Latency Audio Policy";
+        r.canAutoHeal = true;
+        r.requiresElevation = true;
+
+        bool helperReady = QFileInfo::exists("/usr/local/bin/linstack-audio-helper") &&
+                           QFileInfo::exists("/usr/share/polkit-1/actions/org.linstack.audio.policy");
+
+        bool selinuxOk = true;
+        QString getenforcePath = QStandardPaths::findExecutable("getenforce");
+        if (!getenforcePath.isEmpty()) {
+            QProcess enfProc;
+            enfProc.start(getenforcePath, QStringList());
+            enfProc.waitForFinished(1000);
+            QString mode = QString::fromUtf8(enfProc.readAllStandardOutput()).trimmed();
+            if (mode.compare("Enforcing", Qt::CaseInsensitive) == 0) {
+                QProcess modProc;
+                modProc.start("semodule", QStringList() << "-l");
+                modProc.waitForFinished(1500);
+                QString modOut = QString::fromUtf8(modProc.readAllStandardOutput());
+                selinuxOk = modOut.contains("linstack_audio");
+            }
+        }
+
+        if (helperReady && selinuxOk) {
+            r.status = CheckStatus::Passed;
+            r.details = "SELinux PipeWire socket policy (linstack_audio) & Polkit helper are active.";
+        } else {
+            r.status = CheckStatus::Warning;
+            r.errorCode = "WARN_SELINUX_AUDIO_POLICY";
+            r.details = "SELinux blocks Android container from connecting to PipeWire audio socket until linstack_audio policy is installed.";
+            r.remediationHint = "Install linstack_audio SELinux module & Polkit audio helper";
+        }
+        report.checks.append(r);
+        emit checkCompleted(r);
+    }
+
+    {
+        DiagnosticCheckResult r;
         r.id = "POLKIT_ELEVATION";
         r.category = DiagnosticCategory::ServiceSocket;
         r.name = "PolicyKit Elevation Agent (pkexec / polkit)";

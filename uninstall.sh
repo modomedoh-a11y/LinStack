@@ -17,5 +17,6 @@ if command -v update-desktop-database >/dev/null 2>&1; then
     sudo update-desktop-database /usr/share/applications 2>/dev/null || true
 fi
 sudo systemctl daemon-reload
+sudo rm -f /etc/wireplumber/wireplumber.conf.d/51-linstack-audio.conf /usr/local/bin/linstack-audio-helper /usr/share/polkit-1/actions/org.linstack.audio.policy
 sudo rm -rf /opt/linstack
 echo "LinStack has been completely removed."
