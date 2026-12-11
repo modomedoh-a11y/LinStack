@@ -53,6 +53,8 @@ public:
     void setMode(Mode mode);
     Mode mode() const { return m_mode; }
 
+    const QList<KeyBindingNode> &nodes() const { return m_nodes; }
+
     void setKeymappingActive(bool active);
     bool isKeymappingActive() const { return m_keymappingActive; }
 
@@ -84,6 +86,7 @@ signals:
     void layoutLoaded(const QString &filePath);
     void toastRequested(const QString &message);
     void aimLockAnchorChanged(bool active, QPointF normPos);
+    void profileNodesSynced();
 
 protected:
     void paintEvent(QPaintEvent *event) override;

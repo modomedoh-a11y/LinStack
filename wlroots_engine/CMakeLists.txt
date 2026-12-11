@@ -91,20 +91,19 @@ generate_wayland_protocol(
     "linux-dmabuf-v1"
 )
 
-# Target executable / library
-set(SOURCES
+# Shared engine library
+set(ENGINE_SOURCES
     src/wlr_c_bridge.c
     src/EmbeddedCompositor.cpp
     src/WaylandSurfaceRenderer.cpp
     src/InputMapper.cpp
     src/AspectRatioWindow.cpp
-    src/main.cpp
     ${PROTOCOL_SOURCES}
 )
 
-add_executable(linstack_wlroots_compositor ${SOURCES})
+add_library(wlroots_engine_lib STATIC ${ENGINE_SOURCES})
 
-target_include_directories(linstack_wlroots_compositor PRIVATE
+target_include_directories(wlroots_engine_lib PUBLIC
     include
     ${PROTOCOL_GEN_DIR}
     ${WLROOTS_INCLUDE_DIRS}
@@ -112,14 +111,18 @@ target_include_directories(linstack_wlroots_compositor PRIVATE
     ${LIBDRM_INCLUDE_DIRS}
 )
 
-target_compile_options(linstack_wlroots_compositor PRIVATE
+target_compile_definitions(wlroots_engine_lib PUBLIC
+    WLR_USE_UNSTABLE=1
+    WLR_VERSION_MINOR=${WLROOTS_VERSION_MINOR}
+)
+
+target_compile_options(wlroots_engine_lib PRIVATE
     -Wall
     -Wextra
-    -Wpedantic
     -Wno-unused-parameter
 )
 
-target_link_libraries(linstack_wlroots_compositor PRIVATE
+target_link_libraries(wlroots_engine_lib PUBLIC
     PkgConfig::WLROOTS
     PkgConfig::WAYLAND_SERVER
     PkgConfig::EGL
@@ -128,3 +131,21 @@ target_link_libraries(linstack_wlroots_compositor PRIVATE
     PkgConfig::LIBDRM
     PkgConfig::PIXMAN
 )
+
+add_executable(linstack_wlroots_compositor src/main.cpp)
+target_compile_options(linstack_wlroots_compositor PRIVATE
+    -Wall
+    -Wextra
+    -Wpedantic
+    -Wno-unused-parameter
+)
+target_link_libraries(linstack_wlroots_compositor PRIVATE wlroots_engine_lib)
+
+add_executable(linstack-compositor src/compositor_daemon.cpp)
+target_compile_options(linstack-compositor PRIVATE
+    -Wall
+    -Wextra
+    -Wpedantic
+    -Wno-unused-parameter
+)
+target_link_libraries(linstack-compositor PRIVATE wlroots_engine_lib)

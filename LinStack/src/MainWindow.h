@@ -80,6 +80,7 @@ private:
 
     // Resize state
     bool m_resizing = false;
+    bool m_isClosing = false;
     Qt::Edges m_resizeEdges = Qt::Edges();
     QRect m_dragStartGeometry;
     QPoint m_dragStartMousePos;

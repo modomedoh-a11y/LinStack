@@ -78,6 +78,13 @@ public:
                         int windowWidth, int windowHeight);
 
     /**
+     * @brief Cached zero-copy helpers: upload/bind a new EGLImage once when
+     *        a new frame arrives, then draw the bound OES texture across repaints.
+     */
+    bool uploadEglImage(EGLImage eglImage);
+    bool drawEglImage(const ViewportRect &destRect, int windowWidth, int windowHeight);
+
+    /**
      * @brief CPU-readback path: uploads raw RGBA8888 pixels into a GL_TEXTURE_2D
      *        and renders it. Used when wlroots gives us a GL_TEXTURE_EXTERNAL_OES
      *        texture that cannot be directly wrapped in an EGLImageKHR.
@@ -90,6 +97,9 @@ public:
     bool renderCpuPixels(const uint8_t *pixels, int srcW, int srcH,
                          const ViewportRect &destRect,
                          int windowWidth, int windowHeight);
+
+    bool uploadCpuPixels(const uint8_t *pixels, int srcW, int srcH);
+    bool drawCpuTexture(const ViewportRect &destRect, int windowWidth, int windowHeight);
 
     /**
      * @brief Sends wl_surface.frame done callback to signal Android SurfaceFlinger

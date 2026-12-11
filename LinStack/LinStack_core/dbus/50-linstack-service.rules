@@ -1,0 +1,15 @@
+/* Allow active local desktop users to start, stop, and restart linstack-container.service without a password prompt */
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        action.lookup("unit") == "linstack-container.service" &&
+        subject.active && subject.local) {
+        var verb = action.lookup("verb");
+        if (verb == "start" || verb == "stop" || verb == "restart") {
+            return polkit.Result.YES;
+        }
+    }
+    if (action.id == "id.linstack.Container.manage" &&
+        subject.active && subject.local) {
+        return polkit.Result.YES;
+    }
+});

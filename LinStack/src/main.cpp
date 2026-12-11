@@ -63,10 +63,21 @@ int main(int argc, char *argv[])
     bool isScreenshotMode = false;
     QString launchPackage;
     QString installApkPath;
+    QString instanceId = QStringLiteral("0");
     for (int i = 1; i < argc; ++i) {
         QString arg = argv[i];
         if (arg.startsWith("--screenshot")) {
             isScreenshotMode = true;
+        } else if (arg == "--instance" && i + 1 < argc) {
+            const QString val = QString::fromLocal8Bit(argv[++i]).trimmed();
+            if (!val.isEmpty()) {
+                instanceId = val;
+            }
+        } else if (arg.startsWith("--instance=")) {
+            const QString val = arg.mid(11).trimmed();
+            if (!val.isEmpty()) {
+                instanceId = val;
+            }
         } else if (arg == "--launch" && i + 1 < argc) {
             launchPackage = argv[++i];
         } else if (arg == "--install" && i + 1 < argc) {
@@ -76,16 +87,16 @@ int main(int argc, char *argv[])
         }
     }
 
-    if (!isScreenshotMode) {
-        QString serverName = "LinStack_IPC_" + QString::fromLocal8Bit(qgetenv("USER"));
-        if (serverName == "LinStack_IPC_") {
-            serverName = "LinStack_IPC_default";
-        }
+    const QString ipcServerName = QString("linstack-ui-instance-%1").arg(instanceId);
+    qputenv("LINSTACK_INSTANCE_ID", instanceId.toUtf8());
+    qputenv("LINSTACK_WAYLAND_DISPLAY", QString("wayland-linstack-%1").arg(instanceId).toUtf8());
 
+    if (!isScreenshotMode) {
         QLocalSocket clientSocket;
-        clientSocket.connectToServer(serverName);
+        clientSocket.connectToServer(ipcServerName);
         if (clientSocket.waitForConnected(400)) {
-            LOG_INFO("Core", "LinStack is already running. Forwarding launch command via IPC...");
+            LOG_INFO("Core", QString("LinStack instance '%1' UI is already open. Forwarding command via IPC (%2)...")
+                                 .arg(instanceId, ipcServerName));
             QString msg = !installApkPath.isEmpty() ? ("INSTALL:" + installApkPath) : (launchPackage.isEmpty() ? "ACTIVATE" : ("LAUNCH:" + launchPackage));
             clientSocket.write(msg.toUtf8() + "\n");
             clientSocket.waitForBytesWritten(1000);
@@ -93,7 +104,7 @@ int main(int argc, char *argv[])
             return 0;
         }
 
-        QLocalServer::removeServer(serverName);
+        QLocalServer::removeServer(ipcServerName);
     }
 
     // Fast non-session pre-flight diagnostic check (kernel binder / modules)
@@ -144,27 +155,25 @@ int main(int argc, char *argv[])
     MainWindow window;
 
     if (!isScreenshotMode) {
-        QString serverName = "LinStack_IPC_" + QString::fromLocal8Bit(qgetenv("USER"));
-        if (serverName == "LinStack_IPC_") {
-            serverName = "LinStack_IPC_default";
-        }
         auto *ipcServer = new QLocalServer(&app);
-        if (ipcServer->listen(serverName)) {
+        if (ipcServer->listen(ipcServerName)) {
             QObject::connect(ipcServer, &QLocalServer::newConnection, [ipcServer, &window]() {
                 while (QLocalSocket *client = ipcServer->nextPendingConnection()) {
+                    QObject::connect(client, &QLocalSocket::disconnected, client, &QLocalSocket::deleteLater);
                     QObject::connect(client, &QLocalSocket::readyRead, [client, &window]() {
                         QByteArray data = client->readAll();
                         QString msg = QString::fromUtf8(data).trimmed();
                         if (msg.startsWith("INSTALL:")) {
                             QString apk = msg.mid(8).trimmed();
                             LOG_INFO("Core", "IPC APK install requested: " + apk);
+                            window.bringToFront();
                             window.installApkFile(apk);
                         } else if (msg.startsWith("LAUNCH:")) {
                             QString pkg = msg.mid(7).trimmed();
                             LOG_INFO("Core", "IPC launch requested for package: " + pkg);
                             window.bringToFront();
                             window.launchApp(pkg);
-                        } else if (msg == "ACTIVATE") {
+                        } else if (msg == "ACTIVATE" || msg == "SHOW") {
                             window.bringToFront();
                         }
                     });

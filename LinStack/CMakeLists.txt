@@ -250,12 +250,27 @@ target_link_libraries(LinStack PRIVATE
 
 
 
+add_executable(linstack-compositor
+    ${CMAKE_CURRENT_SOURCE_DIR}/../wlroots_engine/src/compositor_daemon.cpp
+)
+
+target_compile_options(linstack-compositor PRIVATE
+    -Wall
+    -Wextra
+    -Wpedantic
+    -Wno-unused-parameter
+)
+
+target_link_libraries(linstack-compositor PRIVATE
+    wlroots_engine_lib
+)
+
 # Self-contained installation inside $HOME/LinStack
 if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
     set(CMAKE_INSTALL_PREFIX "$ENV{HOME}/LinStack" CACHE PATH "Install directory" FORCE)
 endif()
 
-install(TARGETS LinStack
+install(TARGETS LinStack linstack-compositor
     RUNTIME DESTINATION bin
 )
 

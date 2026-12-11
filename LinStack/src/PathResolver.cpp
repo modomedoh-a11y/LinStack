@@ -151,6 +151,34 @@ QString PathResolver::resolveLinstackExecutable()
     return "linstack";
 }
 
+QString PathResolver::resolveCompositorExecutable()
+{
+    const QString appDir = QCoreApplication::applicationDirPath();
+    const QStringList candidatePaths = {
+        appDir + "/linstack-compositor",
+        appDir + "/../bin/linstack-compositor",
+        QDir::currentPath() + "/LinStack/build/linstack-compositor",
+        QDir::currentPath() + "/linstack-compositor",
+        "/opt/linstack/bin/linstack-compositor",
+        "/usr/local/bin/linstack-compositor",
+        QString(LIN_STACK_INSTALL_PREFIX) + "/bin/linstack-compositor",
+        "/usr/bin/linstack-compositor"
+    };
+
+    for (const QString &p : candidatePaths) {
+        QFileInfo fi(p);
+        if (fi.exists() && fi.isExecutable()) {
+            return QDir::cleanPath(p);
+        }
+    }
+
+    const QString inPath = QStandardPaths::findExecutable("linstack-compositor");
+    if (!inPath.isEmpty()) {
+        return inPath;
+    }
+    return "linstack-compositor";
+}
+
 QString PathResolver::resolveToolsDir()
 {
     QString appDir = QCoreApplication::applicationDirPath();

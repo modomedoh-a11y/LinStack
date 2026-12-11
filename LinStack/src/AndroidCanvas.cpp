@@ -44,7 +44,9 @@
 #include <drm_fourcc.h>
 
 #include <QGuiApplication>
+#include <QOpenGLContext>
 #include <QScreen>
+#include <QThread>
 #include <QWindow>
 #include <QtGui/qpa/qplatformwindow_p.h>
 extern "C" {
@@ -52,6 +54,14 @@ extern "C" {
     #include "pointer-constraints-unstable-v1-client-protocol.h"
     #include "relative-pointer-unstable-v1-client-protocol.h"
     }
+#include <cerrno>
+#include <csignal>
+#include <cstring>
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <unistd.h>
 #include <X11/Xlib.h>
 #undef None
@@ -65,7 +75,6 @@ extern "C" {
 #undef CursorShape
 #undef Unsorted
 
-#include <fcntl.h>
 #include "AndroidCanvas.h"
 #include "KeymapperOverlay.h"
 #include "InputTranslator.h"
@@ -74,11 +83,19 @@ extern "C" {
 #include "PathResolver.h"
 #include "Logger.h"
 
-#include "wlr_c_bridge.h"
-#include "EmbeddedCompositor.h"
 #include "WaylandSurfaceRenderer.h"
 #include "AspectRatioWindow.h"
-#include "InputMapper.h"
+
+void AndroidCanvas::PendingRemoteFrame::clear()
+{
+    for (int fd : fds) {
+        if (fd >= 0) {
+            ::close(fd);
+        }
+    }
+    fds.clear();
+    valid = false;
+}
 
 AndroidCanvas::AndroidCanvas(QWidget *parent)
     : QOpenGLWidget(parent)
@@ -139,9 +156,27 @@ AndroidCanvas::AndroidCanvas(QWidget *parent)
 AndroidCanvas::~AndroidCanvas()
 {
     releaseEmbeddedWindow();
-    if (m_compositor) {
-        m_compositor->shutdown();
+    makeCurrent();
+    cleanupGlResources();
+    doneCurrent();
+    m_pendingFrame.clear();
+    detachCompositorClient();
+}
+
+void AndroidCanvas::cleanupGlResources()
+{
+    if (m_cachedEglImage) {
+        EGLDisplay dpy = m_cachedEglDpy ? static_cast<EGLDisplay>(m_cachedEglDpy) : eglGetCurrentDisplay();
+        auto destroyFn = reinterpret_cast<PFNEGLDESTROYIMAGEKHRPROC>(eglGetProcAddress("eglDestroyImageKHR"));
+        if (dpy != EGL_NO_DISPLAY && destroyFn) {
+            destroyFn(dpy, static_cast<EGLImageKHR>(m_cachedEglImage));
+        }
+        m_cachedEglImage = nullptr;
+        m_cachedEglDpy = nullptr;
     }
+    m_cachedFrameMode = CachedFrameMode::None;
+    m_renderedFrameSeq = 0;
+    m_surfaceRenderer.reset();
 }
 
 void AndroidCanvas::setupUi()
@@ -164,6 +199,7 @@ void AndroidCanvas::setupUi()
     connect(m_keymapperOverlay, &KeymapperOverlay::aimLockAnchorChanged, this, [this](bool active, QPointF anchorNorm) {
         setAimMode(active, anchorNorm);
     });
+    connect(m_keymapperOverlay, &KeymapperOverlay::profileNodesSynced, this, &AndroidCanvas::sendProfileToCompositor);
 
     // Floating Toast Notification
     m_toastLabel = new QLabel(this);
@@ -486,8 +522,12 @@ void AndroidCanvas::setBaseResolution(int baseWidth, int baseHeight)
     if (m_aspectRatio) {
         m_aspectRatio->setTargetResolution(m_baseWidth, m_baseHeight);
     }
-    if (m_compositor) {
-        m_compositor->setResolution(m_baseWidth, m_baseHeight);
+    if (m_ipcFd >= 0) {
+        linstack::ipc::ResolutionPayload r{};
+        r.baseWidth = m_baseWidth;
+        r.baseHeight = m_baseHeight;
+        r.fps = qBound(15, QSettings("LinStack", "LinStack").value("perf/fps", 60).toInt(), 240);
+        linstack::ipc::sendIpcPacket(m_ipcFd, linstack::ipc::MsgType::SetResolution, &r, sizeof(r));
     }
     updateCanvasGeometry();
     update();
@@ -502,9 +542,7 @@ void AndroidCanvas::updateCanvasGeometry()
         m_aspectRatio->setTargetResolution(arW, arH);
         ViewportRect vp = m_aspectRatio->computeViewport(width(), height());
         m_viewportRect = QRect(vp.x, vp.y, vp.width, vp.height);
-        if (m_inputMapper) {
-            m_inputMapper->setGeometry(vp, arW, arH);
-        }
+        sendGeometryToCompositor();
     }
 
     if (m_stack) {
@@ -529,12 +567,26 @@ void AndroidCanvas::updateCanvasGeometry()
 
 void AndroidCanvas::initializeGL()
 {
-    LOG_INFO("AndroidCanvas", "Initializing OpenGL ES 2.0 / DMA-BUF Surface Renderer...");
+    LOG_INFO("AndroidCanvas", "Initializing OpenGL ES 2.0 / Cached DMA-BUF Client Renderer...");
+    m_cachedEglImage = nullptr;
+    m_cachedEglDpy = nullptr;
+    m_cachedFrameMode = CachedFrameMode::None;
+    m_renderedFrameSeq = 0;
+
     m_surfaceRenderer = std::make_unique<WaylandSurfaceRenderer>();
     if (!m_surfaceRenderer->initialize()) {
         LOG_CRITICAL("AndroidCanvas", "Failed to compile zero-copy GLES2 shader program");
     } else {
         LOG_INFO("AndroidCanvas", "Zero-copy Wayland Surface GLES2 Renderer initialized successfully.");
+    }
+
+    if (QOpenGLContext *ctx = context()) {
+        if (m_glCtxDestroyConn) {
+            disconnect(m_glCtxDestroyConn);
+        }
+        m_glCtxDestroyConn = connect(ctx, &QOpenGLContext::aboutToBeDestroyed, this, [this]() {
+            cleanupGlResources();
+        }, Qt::DirectConnection);
     }
 }
 
@@ -563,14 +615,122 @@ void AndroidCanvas::paintGL()
         m_surfaceRenderer->clearLetterboxBars(vp, w, h);
     }
 
-    struct wlr_surface *activeSurface = m_compositor ? m_compositor->getRenderableSurface() : nullptr;
-    if (!activeSurface) return;
+    bool needAck = false;
+    uint64_t ackSeq = 0;
+    bool importFailed = false;
 
-    int surfW = 0, surfH = 0;
-    wlr_bridge_surface_get_size(activeSurface, &surfW, &surfH);
-    if (surfW > 0 && surfH > 0 && (surfW != m_baseWidth || surfH != m_baseHeight)) {
-        m_baseWidth = surfW;
-        m_baseHeight = surfH;
+    if (m_pendingFrame.valid && m_pendingFrame.meta.frameSeq != m_renderedFrameSeq) {
+        PendingRemoteFrame frame = std::move(m_pendingFrame);
+        m_pendingFrame.valid = false;
+        m_pendingFrame.fds.clear();
+
+        ackSeq = frame.meta.frameSeq;
+        needAck = true;
+
+        if (frame.meta.kind == linstack::ipc::FRAME_KIND_DMABUF) {
+            EGLDisplay qtDpy = eglGetCurrentDisplay();
+            static auto s_eglCreateImageKHR = reinterpret_cast<PFNEGLCREATEIMAGEKHRPROC>(
+                eglGetProcAddress("eglCreateImageKHR"));
+            static auto s_eglDestroyImageKHR = reinterpret_cast<PFNEGLDESTROYIMAGEKHRPROC>(
+                eglGetProcAddress("eglDestroyImageKHR"));
+
+            if (qtDpy != EGL_NO_DISPLAY && s_eglCreateImageKHR && s_eglDestroyImageKHR &&
+                frame.meta.nPlanes > 0 && frame.fds.size() >= frame.meta.nPlanes) {
+                std::vector<EGLint> attribs = {
+                    EGL_WIDTH, static_cast<EGLint>(frame.meta.width),
+                    EGL_HEIGHT, static_cast<EGLint>(frame.meta.height),
+                    EGL_LINUX_DRM_FOURCC_EXT, static_cast<EGLint>(frame.meta.format)
+                };
+
+                const EGLint planeFdKeys[]    = { EGL_DMA_BUF_PLANE0_FD_EXT, EGL_DMA_BUF_PLANE1_FD_EXT, EGL_DMA_BUF_PLANE2_FD_EXT, EGL_DMA_BUF_PLANE3_FD_EXT };
+                const EGLint planeOffKeys[]   = { EGL_DMA_BUF_PLANE0_OFFSET_EXT, EGL_DMA_BUF_PLANE1_OFFSET_EXT, EGL_DMA_BUF_PLANE2_OFFSET_EXT, EGL_DMA_BUF_PLANE3_OFFSET_EXT };
+                const EGLint planePitchKeys[] = { EGL_DMA_BUF_PLANE0_PITCH_EXT, EGL_DMA_BUF_PLANE1_PITCH_EXT, EGL_DMA_BUF_PLANE2_PITCH_EXT, EGL_DMA_BUF_PLANE3_PITCH_EXT };
+                const EGLint planeModLoKeys[] = { EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT, EGL_DMA_BUF_PLANE1_MODIFIER_LO_EXT, EGL_DMA_BUF_PLANE2_MODIFIER_LO_EXT, EGL_DMA_BUF_PLANE3_MODIFIER_LO_EXT };
+                const EGLint planeModHiKeys[] = { EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT, EGL_DMA_BUF_PLANE1_MODIFIER_HI_EXT, EGL_DMA_BUF_PLANE2_MODIFIER_HI_EXT, EGL_DMA_BUF_PLANE3_MODIFIER_HI_EXT };
+
+                for (uint32_t i = 0; i < frame.meta.nPlanes && i < 4; ++i) {
+                    attribs.push_back(planeFdKeys[i]);
+                    attribs.push_back(frame.fds[i]);
+                    attribs.push_back(planeOffKeys[i]);
+                    attribs.push_back(static_cast<EGLint>(frame.meta.offset[i]));
+                    attribs.push_back(planePitchKeys[i]);
+                    attribs.push_back(static_cast<EGLint>(frame.meta.stride[i]));
+
+                    if (frame.meta.modifier != DRM_FORMAT_MOD_INVALID) {
+                        attribs.push_back(planeModLoKeys[i]);
+                        attribs.push_back(static_cast<EGLint>(frame.meta.modifier & 0xFFFFFFFFu));
+                        attribs.push_back(planeModHiKeys[i]);
+                        attribs.push_back(static_cast<EGLint>(frame.meta.modifier >> 32));
+                    }
+                }
+                attribs.push_back(EGL_NONE);
+
+                EGLImageKHR newImg = s_eglCreateImageKHR(
+                    qtDpy, EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, nullptr, attribs.data());
+                frame.clear(); // Close received DMA-BUF FDs immediately after import
+
+                if (newImg != EGL_NO_IMAGE_KHR && m_surfaceRenderer->uploadEglImage(newImg)) {
+                    if (m_cachedEglImage && m_cachedEglDpy) {
+                        s_eglDestroyImageKHR(static_cast<EGLDisplay>(m_cachedEglDpy),
+                                             static_cast<EGLImageKHR>(m_cachedEglImage));
+                    }
+                    m_cachedEglImage = newImg;
+                    m_cachedEglDpy = qtDpy;
+                    m_cachedFrameMode = CachedFrameMode::DmaBufEgl;
+                    m_renderedFrameSeq = frame.meta.frameSeq;
+                    m_cachedFrameW = static_cast<int>(frame.meta.width);
+                    m_cachedFrameH = static_cast<int>(frame.meta.height);
+                } else {
+                    if (newImg != EGL_NO_IMAGE_KHR) {
+                        s_eglDestroyImageKHR(qtDpy, newImg);
+                    }
+                    importFailed = true;
+                    static bool loggedOnce = false;
+                    if (!loggedOnce) {
+                        loggedOnce = true;
+                        LOG_WARN("AndroidCanvas", QString("DMA-BUF EGLImage creation failed (err: 0x%1, planes: %2) - requesting memfd SHM fallback!")
+                                                      .arg(eglGetError(), 0, 16).arg(frame.meta.nPlanes));
+                    }
+                }
+            } else {
+                frame.clear();
+                importFailed = true;
+            }
+        } else if (frame.meta.kind == linstack::ipc::FRAME_KIND_SHM_MEMFD) {
+            if (!frame.fds.empty() && frame.fds[0] >= 0 && frame.meta.bufferSize > 0) {
+                void *mapped = ::mmap(nullptr, frame.meta.bufferSize, PROT_READ, MAP_SHARED, frame.fds[0], 0);
+                if (mapped != MAP_FAILED) {
+                    if (m_surfaceRenderer->uploadCpuPixels(
+                            static_cast<const uint8_t *>(mapped),
+                            static_cast<int>(frame.meta.width),
+                            static_cast<int>(frame.meta.height))) {
+                        if (m_cachedEglImage && m_cachedEglDpy) {
+                            if (auto destroyFn = reinterpret_cast<PFNEGLDESTROYIMAGEKHRPROC>(
+                                    eglGetProcAddress("eglDestroyImageKHR"))) {
+                                destroyFn(static_cast<EGLDisplay>(m_cachedEglDpy),
+                                          static_cast<EGLImageKHR>(m_cachedEglImage));
+                            }
+                            m_cachedEglImage = nullptr;
+                            m_cachedEglDpy = nullptr;
+                        }
+                        m_cachedFrameMode = CachedFrameMode::CpuShm;
+                        m_renderedFrameSeq = frame.meta.frameSeq;
+                        m_cachedFrameW = static_cast<int>(frame.meta.width);
+                        m_cachedFrameH = static_cast<int>(frame.meta.height);
+                    }
+                    ::munmap(mapped, frame.meta.bufferSize);
+                }
+            }
+            frame.clear();
+        } else {
+            frame.clear();
+        }
+    }
+
+    if (m_cachedFrameW > 0 && m_cachedFrameH > 0 &&
+        (m_cachedFrameW != m_baseWidth || m_cachedFrameH != m_baseHeight)) {
+        m_baseWidth = m_cachedFrameW;
+        m_baseHeight = m_cachedFrameH;
         if (m_aspectRatio) {
             m_aspectRatio->setTargetResolution(m_baseWidth, m_baseHeight);
             vp = m_aspectRatio->computeViewport(w, h);
@@ -579,105 +739,14 @@ void AndroidCanvas::paintGL()
         }
     }
 
-    EGLDisplay qtDpy  = eglGetCurrentDisplay();
-    EGLContext qtCtx  = eglGetCurrentContext();
-    EGLSurface qtDraw = eglGetCurrentSurface(EGL_DRAW);
-    EGLSurface qtRead = eglGetCurrentSurface(EGL_READ);
-
-    bool rendered = false;
-
-    // 1. True Zero-Copy DMA-BUF fast path (supports multi-plane buffers on Intel GPUs)
-    struct wlr_bridge_dmabuf_attribs dmabuf = {};
-    if (wlr_bridge_surface_get_dmabuf(activeSurface, &dmabuf)) {
-        static auto s_eglCreateImageKHR = reinterpret_cast<PFNEGLCREATEIMAGEKHRPROC>(
-            eglGetProcAddress("eglCreateImageKHR"));
-        static auto s_eglDestroyImageKHR = reinterpret_cast<PFNEGLDESTROYIMAGEKHRPROC>(
-            eglGetProcAddress("eglDestroyImageKHR"));
-
-        if (s_eglCreateImageKHR && s_eglDestroyImageKHR && dmabuf.n_planes > 0) {
-            std::vector<EGLint> attribs = {
-                EGL_WIDTH, static_cast<EGLint>(dmabuf.width),
-                EGL_HEIGHT, static_cast<EGLint>(dmabuf.height),
-                EGL_LINUX_DRM_FOURCC_EXT, static_cast<EGLint>(dmabuf.format)
-            };
-
-            const EGLint planeFdKeys[]    = { EGL_DMA_BUF_PLANE0_FD_EXT, EGL_DMA_BUF_PLANE1_FD_EXT, EGL_DMA_BUF_PLANE2_FD_EXT, EGL_DMA_BUF_PLANE3_FD_EXT };
-            const EGLint planeOffKeys[]   = { EGL_DMA_BUF_PLANE0_OFFSET_EXT, EGL_DMA_BUF_PLANE1_OFFSET_EXT, EGL_DMA_BUF_PLANE2_OFFSET_EXT, EGL_DMA_BUF_PLANE3_OFFSET_EXT };
-            const EGLint planePitchKeys[] = { EGL_DMA_BUF_PLANE0_PITCH_EXT, EGL_DMA_BUF_PLANE1_PITCH_EXT, EGL_DMA_BUF_PLANE2_PITCH_EXT, EGL_DMA_BUF_PLANE3_PITCH_EXT };
-            const EGLint planeModLoKeys[] = { EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT, EGL_DMA_BUF_PLANE1_MODIFIER_LO_EXT, EGL_DMA_BUF_PLANE2_MODIFIER_LO_EXT, EGL_DMA_BUF_PLANE3_MODIFIER_LO_EXT };
-            const EGLint planeModHiKeys[] = { EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT, EGL_DMA_BUF_PLANE1_MODIFIER_HI_EXT, EGL_DMA_BUF_PLANE2_MODIFIER_HI_EXT, EGL_DMA_BUF_PLANE3_MODIFIER_HI_EXT };
-
-            for (int i = 0; i < dmabuf.n_planes && i < 4; ++i) {
-                attribs.push_back(planeFdKeys[i]);
-                attribs.push_back(dmabuf.fd[i]);
-                attribs.push_back(planeOffKeys[i]);
-                attribs.push_back(static_cast<EGLint>(dmabuf.offset[i]));
-                attribs.push_back(planePitchKeys[i]);
-                attribs.push_back(static_cast<EGLint>(dmabuf.stride[i]));
-
-                if (dmabuf.modifier != DRM_FORMAT_MOD_INVALID) {
-                    attribs.push_back(planeModLoKeys[i]);
-                    attribs.push_back(static_cast<EGLint>(dmabuf.modifier & 0xFFFFFFFF));
-                    attribs.push_back(planeModHiKeys[i]);
-                    attribs.push_back(static_cast<EGLint>(dmabuf.modifier >> 32));
-                }
-            }
-            attribs.push_back(EGL_NONE);
-
-            EGLImageKHR eglImg = s_eglCreateImageKHR(
-                qtDpy, EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, nullptr, attribs.data());
-
-            if (eglImg != EGL_NO_IMAGE_KHR) {
-                rendered = m_surfaceRenderer->renderEglImage(
-                    eglImg, true, dmabuf.width, dmabuf.height, vp, w, h);
-                s_eglDestroyImageKHR(qtDpy, eglImg);
-            } else {
-                static bool loggedOnce = false;
-                if (!loggedOnce) {
-                    loggedOnce = true;
-                    LOG_WARN("AndroidCanvas", QString("DMA-BUF EGLImage creation failed (err: 0x%1, planes: %2) - falling back to CPU!")
-                    .arg(eglGetError(), 0, 16).arg(dmabuf.n_planes));
-                }
-            }
-        }
+    if (m_cachedFrameMode == CachedFrameMode::DmaBufEgl) {
+        m_surfaceRenderer->drawEglImage(vp, w, h);
+    } else if (m_cachedFrameMode == CachedFrameMode::CpuShm) {
+        m_surfaceRenderer->drawCpuTexture(vp, w, h);
     }
 
-    // 2. CPU Readback fallback path if DMA-BUF import fails or client uses wl_shm
-    if (!rendered) {
-        if (qtDpy != EGL_NO_DISPLAY) {
-            eglMakeCurrent(qtDpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-        }
-        if (m_compositor->makeCurrent()) {
-            struct wlr_texture *wlrTex = wlr_bridge_surface_get_texture(activeSurface);
-            int texW = 0, texH = 0;
-            wlr_bridge_texture_get_size(wlrTex, &texW, &texH);
-            bool readOk = false;
-            if (wlrTex && texW > 0 && texH > 0) {
-                uint32_t stride = static_cast<uint32_t>(texW) * 4u;
-                m_cpuReadbackBuffer.resize(stride * texH);
-                readOk = wlr_bridge_texture_read_pixels(wlrTex, DRM_FORMAT_ABGR8888, stride, m_cpuReadbackBuffer.data());
-            }
-            EGLDisplay wlrDpy = m_compositor->getEglDisplay();
-            if (wlrDpy != EGL_NO_DISPLAY) {
-                eglMakeCurrent(wlrDpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-            }
-            if (qtDpy != EGL_NO_DISPLAY) {
-                eglMakeCurrent(qtDpy, qtDraw, qtRead, qtCtx);
-            }
-            if (readOk) {
-                rendered = m_surfaceRenderer->renderCpuPixels(
-                    m_cpuReadbackBuffer.data(),
-                    texW,
-                    texH,
-                    vp, w, h);
-            }
-        } else if (qtDpy != EGL_NO_DISPLAY) {
-            eglMakeCurrent(qtDpy, qtDraw, qtRead, qtCtx);
-        }
-    }
-
-    if (rendered) {
-        m_surfaceRenderer->sendFrameDone(activeSurface);
+    if (needAck) {
+        sendFrameAckToCompositor(ackSeq, importFailed);
     }
 }
 
@@ -761,150 +830,465 @@ void AndroidCanvas::paintEvent(QPaintEvent *event)
     }
 }
 
-void AndroidCanvas::initWaylandCompositor()
+bool AndroidCanvas::tryConnectCompositorSocket()
 {
-    m_waylandSocketName = "wayland-linstack-0";
-    qputenv("WAYLAND_DISPLAY", m_waylandSocketName.toUtf8());
-    qputenv("LINSTACK_WAYLAND_DISPLAY", m_waylandSocketName.toUtf8());
-
-    // Auto-detect host display refresh rate (60Hz, 75Hz, 120Hz, 144Hz, etc.)
-    int screenHz = 60;
-    if (QScreen *scr = this->screen() ? this->screen() : QGuiApplication::primaryScreen()) {
-        if (scr->refreshRate() > 1.0) {
-            screenHz = qRound(scr->refreshRate());
-        }
+    if (m_ipcFd >= 0) {
+        return true;
     }
 
-    EmbeddedCompositorConfig config;
-    config.socketName = m_waylandSocketName.toStdString();
-    config.defaultWidth = m_baseWidth;
-    config.defaultHeight = m_baseHeight;
-    config.refreshRate = screenHz;
-
-    m_compositor = std::make_unique<EmbeddedCompositor>(config);
-
-    if (!m_compositor->initialize()) {
-        LOG_CRITICAL("AndroidCanvas", "Failed to initialize embedded wlroots compositor.");
-        return;
+    const std::string sockStd = m_compositorSocketPath.toStdString();
+    int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) {
+        return false;
     }
 
-    if (!m_compositor->start()) {
-        LOG_CRITICAL("AndroidCanvas", "Failed to start wlroots headless backend.");
-        return;
+    struct sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
+    if (sockStd.size() >= sizeof(addr.sun_path)) {
+        ::close(fd);
+        return false;
+    }
+    std::strncpy(addr.sun_path, sockStd.c_str(), sizeof(addr.sun_path) - 1);
+
+    if (::connect(fd, reinterpret_cast<struct sockaddr *>(&addr), sizeof(addr)) != 0) {
+        ::close(fd);
+        return false;
     }
 
-    m_inputMapper = std::make_unique<InputMapper>(m_compositor->getSeat(), m_compositor->getRelativePointerManager());
-    m_inputMapper->setDensityDpi(QSettings("LinStack", "LinStack").value("display/dpi", 160).toInt());
-    if (m_keymapperOverlay) {
-        m_keymapperOverlay->setInputMapper(m_inputMapper.get());
+    int flags = ::fcntl(fd, F_GETFL, 0);
+    if (flags >= 0) {
+        ::fcntl(fd, F_SETFL, flags | O_NONBLOCK);
     }
 
-    // Integrate Wayland event loop into Qt event loop via QSocketNotifier
-    int wlFd = m_compositor->getEventLoopFd();
-    if (wlFd >= 0) {
-        m_waylandNotifier = new QSocketNotifier(wlFd, QSocketNotifier::Read, this);
-        connect(m_waylandNotifier, &QSocketNotifier::activated, this, [this]() {
-            if (m_compositor) {
-                m_compositor->dispatch(0);
-            }
-        });
+    m_ipcFd = fd;
+    m_ipcReader.reset();
+    m_ipcNotifier = new QSocketNotifier(m_ipcFd, QSocketNotifier::Read, this);
+    connect(m_ipcNotifier, &QSocketNotifier::activated, this, &AndroidCanvas::processCompositorMessages);
+
+    QSettings settings("LinStack", "LinStack");
+    linstack::ipc::ClientHelloPayload hello{};
+    hello.version = linstack::ipc::kIpcVersion;
+    hello.targetWidth = static_cast<uint32_t>(m_baseWidth);
+    hello.targetHeight = static_cast<uint32_t>(m_baseHeight);
+    hello.targetFps = static_cast<uint32_t>(qBound(15, settings.value("perf/fps", 60).toInt(), 240));
+    hello.densityDpi = static_cast<uint32_t>(qMax(120, settings.value("display/dpi", 160).toInt()));
+    hello.keymapperVisible = isKeymapperVisible() ? 1 : 0;
+    hello.preferShm = 0;
+
+    if (!linstack::ipc::sendIpcPacket(m_ipcFd, linstack::ipc::MsgType::ClientHello, &hello, sizeof(hello))) {
+        detachCompositorClient();
+        return false;
     }
 
-    // Lightweight fallback dispatch timer (50ms) since QSocketNotifier handles instant events
-    m_waylandDispatchTimer = new QTimer(this);
-    connect(m_waylandDispatchTimer, &QTimer::timeout, this, [this]() {
-        if (m_compositor) {
-            m_compositor->dispatch(0);
-        }
-    });
-    m_waylandDispatchTimer->start(50);
-
-    if (!m_inputTickTimer) {
-        m_inputTickTimer = new QTimer(this);
-        connect(m_inputTickTimer, &QTimer::timeout, this, [this]() {
-            struct wlr_surface *activeSurface = m_compositor ? m_compositor->getRenderableSurface() : nullptr;
-            if (m_inputMapper && activeSurface) {
-                m_inputMapper->tick(activeSurface);
-                if (m_compositor) {
-                    m_compositor->flush();
-                }
-            }
-        });
-    }
-    m_inputTickTimer->start(10);
-
-
-    // Connect Wayland surface lifecycle callbacks
-    m_compositor->onClientConnected = [this](struct wl_client *client) {
-        Q_UNUSED(client);
-        QMetaObject::invokeMethod(this, [this]() {
-            LOG_INFO("AndroidCanvas", "Wayland client connected to embedded compositor!");
-            emit waylandClientConnected();
-        }, Qt::QueuedConnection);
-    };
-
-    m_compositor->onSurfaceMapped = [this](struct wlr_surface *surface) {
-        Q_UNUSED(surface);
-        QMetaObject::invokeMethod(this, [this]() {
-            LOG_INFO("AndroidCanvas", ">>> Android Container surface mapped (waiting for first buffer) <<<");
-            m_simulatedActive = true;
-            update();
-        }, Qt::QueuedConnection);
-    };
-
-    m_compositor->onSurfaceUnmapped = [this](struct wlr_surface *surface) {
-        Q_UNUSED(surface);
-        QMetaObject::invokeMethod(this, [this]() {
-            LOG_INFO("AndroidCanvas", "Android Surface unmapped");
-            m_simulatedActive = true;
-            m_hasFirstFrame = false;
-            update();
-        }, Qt::QueuedConnection);
-    };
-
-    m_compositor->onSurfaceCommit = [this](struct wlr_surface *surface) {
-        if (m_compositor && surface != m_compositor->getRenderableSurface()) {
-            return;
-        }
-        if (!m_hasFirstFrame && wlr_bridge_surface_has_buffer(surface)) {
-            m_hasFirstFrame = true;
-            QMetaObject::invokeMethod(this, [this]() {
-                LOG_INFO("AndroidCanvas", ">>> First Android surface buffer committed — signalling firstFrameRendered <<<");
-                emit firstFrameRendered();
-                if (m_stack) m_stack->hide();
-                showToast("LinStack Android — First Frame Received!", 3000);
-            }, Qt::QueuedConnection);
-        }
-        QMetaObject::invokeMethod(this, "update", Qt::QueuedConnection);
-    };
-
-
-    LOG_INFO("AndroidCanvas", QString("Embedded wlroots Compositor running on socket: %1 @ %2Hz")
-    .arg(m_waylandSocketName)
-    .arg(screenHz));
+    sendGeometryToCompositor();
+    sendProfileToCompositor();
+    return true;
 }
 
+void AndroidCanvas::initWaylandCompositor()
+{
+    const std::string rawId = qEnvironmentVariable("LINSTACK_INSTANCE_ID", QStringLiteral("0")).trimmed().toStdString();
+    const std::string sanitizedId = linstack::ipc::sanitizeInstanceId(rawId);
+    m_instanceId = QString::fromStdString(sanitizedId);
+    m_waylandSocketName = QString::fromStdString(linstack::ipc::waylandSocketNameForInstance(sanitizedId));
+    m_compositorSocketPath = QString::fromStdString(linstack::ipc::compositorSocketPath(sanitizedId));
+    qputenv("LINSTACK_INSTANCE_ID", m_instanceId.toUtf8());
+    qputenv("LINSTACK_WAYLAND_DISPLAY", m_waylandSocketName.toUtf8());
+
+    if (m_ipcFd >= 0) {
+        return;
+    }
+
+    m_reconnectedActiveSession = false;
+    bool connected = tryConnectCompositorSocket();
+
+    if (!connected) {
+        int fps = QSettings("LinStack", "LinStack").value("perf/fps", 60).toInt();
+        if (fps <= 0) {
+            fps = 60;
+            if (QScreen *scr = this->screen() ? this->screen() : QGuiApplication::primaryScreen()) {
+                if (scr->refreshRate() > 1.0) {
+                    fps = qRound(scr->refreshRate());
+                }
+            }
+        }
+        fps = qBound(15, fps, 240);
+
+        const QString compositorExe = PathResolver::resolveCompositorExecutable();
+        const QString logPath = PathResolver::userStateDir() + QString("/compositor-%1.log").arg(m_instanceId);
+
+        QProcess proc;
+        proc.setProgram(compositorExe);
+        proc.setArguments(QStringList()
+                          << "--instance" << m_instanceId
+                          << "--width" << QString::number(m_baseWidth)
+                          << "--height" << QString::number(m_baseHeight)
+                          << "--fps" << QString::number(fps));
+        proc.setStandardInputFile(QProcess::nullDevice());
+        proc.setStandardOutputFile(logPath, QIODevice::Append);
+        proc.setStandardErrorFile(logPath, QIODevice::Append);
+
+        qint64 pid = 0;
+        if (!proc.startDetached(&pid)) {
+            LOG_CRITICAL("AndroidCanvas", QString("Failed to spawn linstack-compositor (%1)").arg(compositorExe));
+            return;
+        }
+        m_compositorPid = pid;
+        LOG_INFO("AndroidCanvas", QString("Spawned linstack-compositor daemon (PID %1, instance %2, log: %3)")
+                                      .arg(pid).arg(m_instanceId, logPath));
+
+        for (int attempt = 0; attempt < 160; ++attempt) {
+            if (tryConnectCompositorSocket()) {
+                connected = true;
+                break;
+            }
+            QThread::msleep(15);
+        }
+    }
+
+    if (!connected) {
+        LOG_CRITICAL("AndroidCanvas", QString("Timed out connecting to linstack-compositor IPC socket: %1")
+                                          .arg(m_compositorSocketPath));
+        return;
+    }
+
+    for (int i = 0; i < 25 && m_ipcFd >= 0; ++i) {
+        struct pollfd pfd{};
+        pfd.fd = m_ipcFd;
+        pfd.events = POLLIN;
+        if (::poll(&pfd, 1, 10) > 0 && (pfd.revents & POLLIN)) {
+            processCompositorMessages();
+            if (m_compositorPid > 0) {
+                break;
+            }
+        }
+    }
+
+    LOG_INFO("AndroidCanvas", QString("Connected to linstack-compositor IPC (%1 | socket: %2 | reconnected: %3)")
+                                  .arg(m_compositorSocketPath,
+                                       m_waylandSocketName,
+                                       m_reconnectedActiveSession ? "yes" : "no"));
+}
+
+void AndroidCanvas::processCompositorMessages()
+{
+    if (m_ipcFd < 0) return;
+
+    std::vector<linstack::ipc::IpcMessage> msgs;
+    const bool ok = m_ipcReader.readAvailable(m_ipcFd, msgs);
+
+    for (auto &msg : msgs) {
+        switch (msg.type) {
+            case linstack::ipc::MsgType::DaemonHello: {
+                if (msg.payload.size() >= sizeof(linstack::ipc::DaemonHelloPayload)) {
+                    linstack::ipc::DaemonHelloPayload hello{};
+                    std::memcpy(&hello, msg.payload.data(), sizeof(hello));
+                    if (hello.compositorPid > 0) {
+                        m_compositorPid = static_cast<qint64>(hello.compositorPid);
+                    }
+                    m_remoteWaylandClientConnected = (hello.hasWaylandClient != 0);
+                    m_remoteSmartCasting = (hello.smartCasting != 0);
+                    if (hello.hasActiveSurface != 0) {
+                        m_reconnectedActiveSession = true;
+                    }
+                    LOG_INFO("AndroidCanvas", QString("DaemonHello: pid=%1 waylandClient=%2 activeSurface=%3 (%4x%5 @ %6Hz)")
+                                                  .arg(m_compositorPid)
+                                                  .arg(hello.hasWaylandClient)
+                                                  .arg(hello.hasActiveSurface)
+                                                  .arg(hello.width)
+                                                  .arg(hello.height)
+                                                  .arg(hello.fps));
+                }
+                break;
+            }
+            case linstack::ipc::MsgType::SurfaceStatus: {
+                if (msg.payload.size() >= sizeof(linstack::ipc::SurfaceStatusPayload)) {
+                    linstack::ipc::SurfaceStatusPayload st{};
+                    std::memcpy(&st, msg.payload.data(), sizeof(st));
+                    if (st.clientConnected && !m_remoteWaylandClientConnected) {
+                        m_remoteWaylandClientConnected = true;
+                        emit waylandClientConnected();
+                    }
+                    if (!st.surfaceMapped && m_hasFirstFrame) {
+                        m_hasFirstFrame = false;
+                        m_cachedFrameMode = CachedFrameMode::None;
+                        update();
+                    }
+                }
+                break;
+            }
+            case linstack::ipc::MsgType::Frame: {
+                if (msg.payload.size() >= sizeof(linstack::ipc::FramePayload)) {
+                    linstack::ipc::FramePayload fp{};
+                    std::memcpy(&fp, msg.payload.data(), sizeof(fp));
+                    m_pendingFrame.clear();
+                    m_pendingFrame.meta = fp;
+                    m_pendingFrame.fds = std::move(msg.fds);
+                    msg.fds.clear();
+                    m_pendingFrame.valid = true;
+
+                    if (!m_hasFirstFrame) {
+                        m_hasFirstFrame = true;
+                        if (m_stack) m_stack->hide();
+                        emit firstFrameRendered();
+                        if (!m_reconnectedActiveSession) {
+                            showToast("LinStack Android — First Frame Received!", 3000);
+                        }
+                    }
+                    update();
+                }
+                break;
+            }
+            case linstack::ipc::MsgType::InputState: {
+                if (msg.payload.size() >= sizeof(linstack::ipc::InputStatePayload)) {
+                    linstack::ipc::InputStatePayload is{};
+                    std::memcpy(&is, msg.payload.data(), sizeof(is));
+                    m_remoteSmartCasting = (is.smartCasting != 0);
+                    const bool nowLocked = (is.aimLocked != 0);
+                    const QPointF anchor(is.anchorX, is.anchorY);
+                    if (isKeymapperVisible() &&
+                        (nowLocked != m_aimModeActive || (nowLocked && anchor != m_aimAnchorNorm))) {
+                        setAimMode(nowLocked, anchor);
+                    } else if (!nowLocked && m_aimModeActive) {
+                        setAimMode(false, anchor);
+                    }
+                }
+                break;
+            }
+            default:
+                break;
+        }
+        msg.closeFds();
+    }
+
+    if (!ok) {
+        LOG_WARN("AndroidCanvas", "Lost connection to linstack-compositor IPC socket.");
+        detachCompositorClient();
+    }
+}
+
+void AndroidCanvas::detachCompositorClient()
+{
+    if (m_aimModeActive) {
+        setAimMode(false);
+    }
+    if (m_ipcNotifier) {
+        m_ipcNotifier->setEnabled(false);
+        m_ipcNotifier->deleteLater();
+        m_ipcNotifier = nullptr;
+    }
+    if (m_ipcFd >= 0) {
+        ::close(m_ipcFd);
+        m_ipcFd = -1;
+    }
+    m_ipcReader.reset();
+    m_pendingFrame.clear();
+}
+
+bool AndroidCanvas::terminateCompositorDaemon(int timeoutMs)
+{
+    qint64 pid = m_compositorPid;
+    const QString pidPath = QString::fromStdString(
+        linstack::ipc::compositorPidPath(m_instanceId.toStdString()));
+
+    if (pid <= 1) {
+        QFile pf(pidPath);
+        if (pf.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            bool okPid = false;
+            const qint64 parsed = QString::fromUtf8(pf.readAll()).trimmed().toLongLong(&okPid);
+            if (okPid && parsed > 1) {
+                pid = parsed;
+            }
+        }
+    }
+
+    if (m_ipcFd >= 0) {
+        linstack::ipc::sendIpcPacket(m_ipcFd, linstack::ipc::MsgType::Shutdown);
+    }
+    detachCompositorClient();
+
+    auto isAliveCompositor = [](qint64 targetPid) -> bool {
+        if (targetPid <= 1) return false;
+        if (::kill(static_cast<pid_t>(targetPid), 0) != 0) {
+            return false;
+        }
+        QFile comm(QString("/proc/%1/comm").arg(targetPid));
+        if (comm.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            const QString name = QString::fromUtf8(comm.readAll()).trimmed();
+            return name.startsWith(QStringLiteral("linstack-compos"));
+        }
+        return true;
+    };
+
+    if (!isAliveCompositor(pid)) {
+        QFile::remove(m_compositorSocketPath);
+        QFile::remove(pidPath);
+        m_compositorPid = 0;
+        return true;
+    }
+
+    const int stepMs = 25;
+    int elapsed = 0;
+    bool sentTerm = false;
+    while (elapsed < timeoutMs && isAliveCompositor(pid)) {
+        if (!sentTerm && elapsed >= 600) {
+            sentTerm = true;
+            ::kill(static_cast<pid_t>(pid), SIGTERM);
+        }
+        QThread::msleep(stepMs);
+        elapsed += stepMs;
+    }
+
+    if (isAliveCompositor(pid)) {
+        LOG_WARN("AndroidCanvas", QString("linstack-compositor PID %1 did not exit cleanly; sending SIGKILL.").arg(pid));
+        ::kill(static_cast<pid_t>(pid), SIGKILL);
+        QThread::msleep(50);
+    }
+
+    QFile::remove(m_compositorSocketPath);
+    QFile::remove(pidPath);
+    m_compositorPid = 0;
+    return true;
+}
+
+void AndroidCanvas::sendGeometryToCompositor()
+{
+    if (m_ipcFd < 0) return;
+    int arW = (m_orientation == Orientation::Landscape) ? m_baseWidth : m_baseHeight;
+    int arH = (m_orientation == Orientation::Landscape) ? m_baseHeight : m_baseWidth;
+
+    linstack::ipc::GeometryPayload g{};
+    g.vpX = m_viewportRect.x();
+    g.vpY = m_viewportRect.y();
+    g.vpW = m_viewportRect.width();
+    g.vpH = m_viewportRect.height();
+    g.androidW = qMax(1, arW);
+    g.androidH = qMax(1, arH);
+    g.densityDpi = qMax(120, QSettings("LinStack", "LinStack").value("display/dpi", 160).toInt());
+    linstack::ipc::sendIpcPacket(m_ipcFd, linstack::ipc::MsgType::SetGeometry, &g, sizeof(g));
+}
+
+void AndroidCanvas::sendProfileToCompositor()
+{
+    if (m_ipcFd < 0 || !m_keymapperOverlay) return;
+
+    const QList<KeyBindingNode> &nodes = m_keymapperOverlay->nodes();
+    linstack::ipc::ProfileHeaderPayload hdr{};
+    std::vector<uint8_t> buf(sizeof(hdr), 0);
+
+    uint32_t serializedCount = 0;
+    for (const KeyBindingNode &node : nodes) {
+        if (node.type == KeyNodeType::Dpad) {
+            hdr.dpadPresent = 1;
+            hdr.dpadCenterX = static_cast<float>(node.relX);
+            hdr.dpadCenterY = static_cast<float>(node.relY);
+            hdr.dpadRadius = static_cast<float>(node.radius / 350.0);
+            hdr.dpadScanUp = node.scanUp;
+            hdr.dpadScanDown = node.scanDown;
+            hdr.dpadScanLeft = node.scanLeft;
+            hdr.dpadScanRight = node.scanRight;
+            continue;
+        }
+
+        linstack::ipc::SerializedProfileNode sn{};
+        if (node.type == KeyNodeType::Tap) sn.kind = static_cast<uint32_t>(linstack::ipc::ProfileNodeKind::Tap);
+        else if (node.type == KeyNodeType::BurstTap) sn.kind = static_cast<uint32_t>(linstack::ipc::ProfileNodeKind::BurstTap);
+        else if (node.type == KeyNodeType::AimShoot) sn.kind = static_cast<uint32_t>(linstack::ipc::ProfileNodeKind::AimLock);
+        else if (node.type == KeyNodeType::FreeLook) sn.kind = static_cast<uint32_t>(linstack::ipc::ProfileNodeKind::FreeLook);
+        else if (node.type == KeyNodeType::Swipe) sn.kind = static_cast<uint32_t>(linstack::ipc::ProfileNodeKind::Swipe);
+        else if (node.type == KeyNodeType::SmartCast) sn.kind = static_cast<uint32_t>(linstack::ipc::ProfileNodeKind::SmartCast);
+        else continue;
+
+        sn.scanCode = node.primaryScanCode;
+        sn.mouseButton = node.primaryMouseButton;
+        sn.relX = static_cast<float>(node.relX);
+        sn.relY = static_cast<float>(node.relY);
+        sn.endRelX = static_cast<float>(node.endRelX);
+        sn.endRelY = static_cast<float>(node.endRelY);
+        sn.fireRelX = static_cast<float>(node.fireRelX);
+        sn.fireRelY = static_cast<float>(node.fireRelY);
+        sn.sensitivityX = static_cast<float>(node.sensitivityX);
+        sn.sensitivityY = static_cast<float>(node.sensitivityY);
+        sn.castRadius = static_cast<float>(node.castRadius);
+        sn.burstHz = node.burstHz;
+        sn.durationMs = node.durationMs;
+        sn.acceleration = node.acceleration ? 1 : 0;
+        sn.pathPointCount = (node.type == KeyNodeType::Swipe)
+                                ? static_cast<uint32_t>(qMin<qsizetype>(node.pathPoints.size(), 4096))
+                                : 0u;
+
+        const QByteArray idUtf8 = node.id.toUtf8();
+        const size_t copyLen = qMin<size_t>(idUtf8.size(), sizeof(sn.id) - 1);
+        if (copyLen > 0) {
+            std::memcpy(sn.id, idUtf8.constData(), copyLen);
+        }
+
+        const size_t oldSize = buf.size();
+        const size_t pathBytes = static_cast<size_t>(sn.pathPointCount) * 2u * sizeof(float);
+        buf.resize(oldSize + sizeof(sn) + pathBytes);
+        std::memcpy(buf.data() + oldSize, &sn, sizeof(sn));
+
+        for (uint32_t p = 0; p < sn.pathPointCount; ++p) {
+            float coords[2] = {
+                static_cast<float>(node.pathPoints[p].x()),
+                static_cast<float>(node.pathPoints[p].y())
+            };
+            std::memcpy(buf.data() + oldSize + sizeof(sn) + p * sizeof(coords), coords, sizeof(coords));
+        }
+        serializedCount++;
+    }
+
+    hdr.nodeCount = serializedCount;
+    std::memcpy(buf.data(), &hdr, sizeof(hdr));
+    linstack::ipc::sendIpcPacket(m_ipcFd, linstack::ipc::MsgType::SetProfile, buf.data(), static_cast<uint32_t>(buf.size()));
+}
+
+void AndroidCanvas::sendMouseEventToCompositor(uint8_t action, int button, int x, int y, float dx, float dy)
+{
+    if (m_ipcFd < 0) return;
+    linstack::ipc::MouseEventPayload me{};
+    me.action = action;
+    me.keymapperVisible = isKeymapperVisible() ? 1 : 0;
+    me.leftButtonDown = m_leftMouseDown ? 1 : 0;
+    me.button = button;
+    me.x = x;
+    me.y = y;
+    me.dx = dx;
+    me.dy = dy;
+    linstack::ipc::sendIpcPacket(m_ipcFd, linstack::ipc::MsgType::MouseEvent, &me, sizeof(me));
+}
+
+void AndroidCanvas::sendKeyEventToCompositor(uint32_t scanCode, bool pressed)
+{
+    if (m_ipcFd < 0) return;
+    linstack::ipc::KeyEventPayload ke{};
+    ke.scanCode = scanCode;
+    ke.pressed = pressed ? 1 : 0;
+    ke.keymapperVisible = isKeymapperVisible() ? 1 : 0;
+    linstack::ipc::sendIpcPacket(m_ipcFd, linstack::ipc::MsgType::KeyEvent, &ke, sizeof(ke));
+}
+
+void AndroidCanvas::sendFrameAckToCompositor(uint64_t frameSeq, bool importFailed)
+{
+    if (m_ipcFd < 0) return;
+    linstack::ipc::FrameAckPayload ack{};
+    ack.frameSeq = frameSeq;
+    ack.importFailed = importFailed ? 1 : 0;
+    linstack::ipc::sendIpcPacket(m_ipcFd, linstack::ipc::MsgType::FrameAck, &ack, sizeof(ack));
+}
 
 void AndroidCanvas::sendWaylandRecents()
 {
-    struct wlr_surface *activeSurface = m_compositor ? m_compositor->getRenderableSurface() : nullptr;
-    if (m_inputMapper && activeSurface) {
-        m_inputMapper->sendRecentsCombo(activeSurface);
-        if (m_compositor) {
-            m_compositor->flush();
-        }
-    }
+    if (m_ipcFd < 0) return;
+    linstack::ipc::sendIpcPacket(m_ipcFd, linstack::ipc::MsgType::Recents);
 }
 
 void AndroidCanvas::sendWaylandSystemKey(uint32_t evdevKeyCode)
 {
-    struct wlr_surface *activeSurface = m_compositor ? m_compositor->getRenderableSurface() : nullptr;
-    if (m_inputMapper && activeSurface) {
-        m_inputMapper->sendSystemKey(evdevKeyCode, activeSurface);
-        if (m_compositor) {
-            m_compositor->flush();
-        }
-    }
+    if (m_ipcFd < 0) return;
+    linstack::ipc::SystemKeyPayload sk{};
+    sk.evdevKeyCode = evdevKeyCode;
+    linstack::ipc::sendIpcPacket(m_ipcFd, linstack::ipc::MsgType::SystemKey, &sk, sizeof(sk));
 }
 
 void AndroidCanvas::showToast(const QString &message, int durationMs)
@@ -928,8 +1312,17 @@ void AndroidCanvas::showToast(const QString &message, int durationMs)
 
 void AndroidCanvas::setKeymapperVisible(bool visible)
 {
+    if (!visible && m_aimModeActive) {
+        setAimMode(false);
+    }
     if (m_keymapperOverlay) {
         m_keymapperOverlay->setKeymappingActive(visible);
+    }
+    if (m_ipcFd >= 0) {
+        linstack::ipc::KeymapperStatePayload ks{};
+        ks.visible = visible ? 1 : 0;
+        ks.releaseAimLock = visible ? 0 : 1;
+        linstack::ipc::sendIpcPacket(m_ipcFd, linstack::ipc::MsgType::SetKeymapperState, &ks, sizeof(ks));
     }
 }
 
@@ -1021,10 +1414,8 @@ void AndroidCanvas::setAimMode(bool active, QPointF anchorNorm)
                                         s_accX = 0.0f;
                                         s_accY = 0.0f;
                                         if (!self->m_aimModeActive) return;
-                                        struct wlr_surface *activeSurface = self->m_compositor ? self->m_compositor->getRenderableSurface() : nullptr;
-                                        if (self->m_inputMapper && activeSurface && (mx != 0.0f || my != 0.0f)) {
-                                            self->m_inputMapper->handleMouseMove(0, 0, mx, my, activeSurface);
-                                            if (self->m_compositor) self->m_compositor->flush();
+                                        if (mx != 0.0f || my != 0.0f) {
+                                            self->sendMouseEventToCompositor(linstack::ipc::MOUSE_MOVE, 0, 0, 0, mx, my);
                                         }
                                     });
                                 }
@@ -1078,7 +1469,6 @@ void AndroidCanvas::setAimMode(bool active, QPointF anchorNorm)
                     if (!m_aimModeActive || m_rawMouseFd < 0) return;
                     static int s_pendingDx = 0;
                     static int s_pendingDy = 0;
-                    static bool s_flushScheduled = false;
 
                     signed char packet[3];
                     while (::read(m_rawMouseFd, packet, sizeof(packet)) == 3) {
@@ -1091,10 +1481,10 @@ void AndroidCanvas::setAimMode(bool active, QPointF anchorNorm)
                         int dy = s_pendingDy;
                         s_pendingDx = 0;
                         s_pendingDy = 0;
-                        struct wlr_surface *activeSurface = m_compositor ? m_compositor->getRenderableSurface() : nullptr;
-                        if (m_aimModeActive && m_inputMapper && activeSurface) {
-                            m_inputMapper->handleMouseMove(0, 0, dx, dy, activeSurface);
-                            if (m_compositor) m_compositor->flush();
+                        if (m_aimModeActive) {
+                            sendMouseEventToCompositor(
+                                linstack::ipc::MOUSE_MOVE, 0, 0, 0,
+                                static_cast<float>(dx), static_cast<float>(dy));
                         }
                     }
                 });
@@ -1141,54 +1531,35 @@ void AndroidCanvas::setAimMode(bool active, QPointF anchorNorm)
 
 void AndroidCanvas::mousePressEvent(QMouseEvent *event)
 {
-    struct wlr_surface *activeSurface = m_compositor ? m_compositor->getRenderableSurface() : nullptr;
     int button = 0;
-    if (event->button() == Qt::LeftButton) button = 1;
+    if (event->button() == Qt::LeftButton) {
+        button = 1;
+        m_leftMouseDown = true;
+    }
     else if (event->button() == Qt::RightButton) button = 3;
     else if (event->button() == Qt::MiddleButton) button = 2;
     else if (event->button() == Qt::BackButton || event->button() == Qt::XButton1) button = 4;
     else if (event->button() == Qt::ForwardButton || event->button() == Qt::XButton2) button = 5;
 
-    if (m_inputMapper && activeSurface && button > 0) {
-        int surfW = m_baseWidth;
-        int surfH = m_baseHeight;
-        wlr_bridge_surface_get_size(activeSurface, &surfW, &surfH);
-        if (surfW <= 0) surfW = m_baseWidth;
-        if (surfH <= 0) surfH = m_baseHeight;
-        ViewportRect vp{m_viewportRect.x(), m_viewportRect.y(), m_viewportRect.width(), m_viewportRect.height()};
-        m_inputMapper->setGeometry(vp, surfW, surfH);
-
-        if (!isKeymapperVisible() && m_inputMapper->isAimLockActive()) {
-            m_inputMapper->setAimLockActive(false, -1);
-        }
-
-        if (m_inputMapper->handleMouseDown(button, qRound(event->position().x()), qRound(event->position().y()), activeSurface)) {
-            if (m_compositor) m_compositor->flush();
-            bool nowLocked = m_inputMapper->isAimLockActive() || m_inputMapper->isFreeLookActive();
-            if (isKeymapperVisible() && nowLocked != m_aimModeActive) {
-                QPointF anchor(0.5, 0.5);
-                if (const auto *aim = m_inputMapper->activeAimNode()) anchor = QPointF(aim->centerX, aim->centerY);
-                else if (const auto *fl = m_inputMapper->activeFreeLookNode()) anchor = QPointF(fl->centerX, fl->centerY);
-                setAimMode(nowLocked, anchor);
-            }
-            event->accept();
-            return;
-        }
+    if (m_ipcFd >= 0 && button > 0) {
+        sendGeometryToCompositor();
+        sendMouseEventToCompositor(
+            linstack::ipc::MOUSE_DOWN, button,
+            qRound(event->position().x()), qRound(event->position().y()), 0.0f, 0.0f);
+        event->accept();
+        return;
     }
     QOpenGLWidget::mousePressEvent(event);
 }
 
 void AndroidCanvas::mouseMoveEvent(QMouseEvent *event)
 {
-    struct wlr_surface *activeSurface = m_compositor ? m_compositor->getRenderableSurface() : nullptr;
-
     if (isKeymapperVisible() && m_aimModeActive) {
         // Ignore Qt mouse events when Wayland Relative Pointer or raw mouse reader is active to prevent double-input or drift
         if (m_wlRelPointer || m_rawMouseFd >= 0) {
             event->accept();
             return;
         }
-        
 
         QPoint currentGlobal = event->globalPosition().toPoint();
         if (m_ignoreNextMouseMove) {
@@ -1208,9 +1579,11 @@ void AndroidCanvas::mouseMoveEvent(QMouseEvent *event)
             return;
         }
 
-        if (m_inputMapper && activeSurface && (dx != 0 || dy != 0)) {
-            m_inputMapper->handleMouseMove(qRound(event->position().x()), qRound(event->position().y()), dx, dy, activeSurface);
-            if (m_compositor) m_compositor->flush();
+        if (m_ipcFd >= 0 && (dx != 0 || dy != 0)) {
+            sendMouseEventToCompositor(
+                linstack::ipc::MOUSE_MOVE, 0,
+                qRound(event->position().x()), qRound(event->position().y()),
+                static_cast<float>(dx), static_cast<float>(dy));
         }
 
         // Re-center cursor only near window edges to prevent jitter
@@ -1220,27 +1593,21 @@ void AndroidCanvas::mouseMoveEvent(QMouseEvent *event)
             localPos.y() < margin || localPos.y() > height() - margin) {
             QPoint localAnchor(
                 m_viewportRect.x() + qRound(m_aimAnchorNorm.x() * m_viewportRect.width()),
-                               m_viewportRect.y() + qRound(m_aimAnchorNorm.y() * m_viewportRect.height())
+                m_viewportRect.y() + qRound(m_aimAnchorNorm.y() * m_viewportRect.height())
             );
-        QPoint globalAnchor = mapToGlobal(localAnchor);
-        m_ignoreNextMouseMove = true;
-        QCursor::setPos(globalAnchor);
-            }
+            QPoint globalAnchor = mapToGlobal(localAnchor);
+            m_ignoreNextMouseMove = true;
+            QCursor::setPos(globalAnchor);
+        }
 
-            event->accept();
-            return;
-    }
-
-    if (isKeymapperVisible() && m_inputMapper && activeSurface && m_inputMapper->isSmartCasting()) {
-        m_inputMapper->handleMouseMove(qRound(event->position().x()), qRound(event->position().y()), 0, 0, activeSurface);
-        if (m_compositor) m_compositor->flush();
         event->accept();
         return;
     }
 
-    if (m_inputMapper && activeSurface && (event->buttons() & Qt::LeftButton)) {
-        m_inputMapper->handleMouseMove(qRound(event->position().x()), qRound(event->position().y()), 0, 0, activeSurface);
-        if (m_compositor) m_compositor->flush();
+    if (m_ipcFd >= 0 && ((isKeymapperVisible() && m_remoteSmartCasting) || (event->buttons() & Qt::LeftButton))) {
+        sendMouseEventToCompositor(
+            linstack::ipc::MOUSE_MOVE, 0,
+            qRound(event->position().x()), qRound(event->position().y()), 0.0f, 0.0f);
         event->accept();
         return;
     }
@@ -1250,30 +1617,22 @@ void AndroidCanvas::mouseMoveEvent(QMouseEvent *event)
 
 void AndroidCanvas::mouseReleaseEvent(QMouseEvent *event)
 {
-    struct wlr_surface *activeSurface = m_compositor ? m_compositor->getRenderableSurface() : nullptr;
     int button = 0;
-    if (event->button() == Qt::LeftButton) button = 1;
+    if (event->button() == Qt::LeftButton) {
+        button = 1;
+        m_leftMouseDown = false;
+    }
     else if (event->button() == Qt::RightButton) button = 3;
     else if (event->button() == Qt::MiddleButton) button = 2;
     else if (event->button() == Qt::BackButton || event->button() == Qt::XButton1) button = 4;
     else if (event->button() == Qt::ForwardButton || event->button() == Qt::XButton2) button = 5;
 
-    if (m_inputMapper && activeSurface && button > 0) {
-        if (m_inputMapper->handleMouseUp(button, qRound(event->position().x()), qRound(event->position().y()), activeSurface)) {
-            if (m_compositor) m_compositor->flush();
-            bool nowLocked = m_inputMapper->isAimLockActive() || m_inputMapper->isFreeLookActive();
-            QPointF anchor(0.5, 0.5);
-            if (const auto *aim = m_inputMapper->activeAimNode()) {
-                anchor = QPointF(aim->centerX, aim->centerY);
-            } else if (const auto *fl = m_inputMapper->activeFreeLookNode()) {
-                anchor = QPointF(fl->centerX, fl->centerY);
-            }
-            if (isKeymapperVisible() && (nowLocked != m_aimModeActive || (nowLocked && anchor != m_aimAnchorNorm))) {
-                setAimMode(nowLocked, anchor);
-            }
-            event->accept();
-            return;
-        }
+    if (m_ipcFd >= 0 && button > 0) {
+        sendMouseEventToCompositor(
+            linstack::ipc::MOUSE_UP, button,
+            qRound(event->position().x()), qRound(event->position().y()), 0.0f, 0.0f);
+        event->accept();
+        return;
     }
     QOpenGLWidget::mouseReleaseEvent(event);
 }
@@ -1291,40 +1650,18 @@ void AndroidCanvas::keyPressEvent(QKeyEvent *event)
         return;
     }
 
-    struct wlr_surface *activeSurface = m_compositor ? m_compositor->getRenderableSurface() : nullptr;
-    if (isKeymapperVisible()) {
-        if (m_inputMapper && activeSurface) {
-            quint32 scanCode = event->nativeScanCode();
-            if (m_inputMapper->handleScanCodeDown(scanCode, activeSurface)) {
-                if (m_compositor) m_compositor->flush();
-                bool nowLocked = m_inputMapper->isAimLockActive() || m_inputMapper->isFreeLookActive();
-                QPointF anchor(0.5, 0.5);
-                if (const auto *aim = m_inputMapper->activeAimNode()) {
-                    anchor = QPointF(aim->centerX, aim->centerY);
-                } else if (const auto *fl = m_inputMapper->activeFreeLookNode()) {
-                    anchor = QPointF(fl->centerX, fl->centerY);
-                }
-                if (nowLocked != m_aimModeActive || (nowLocked && anchor != m_aimAnchorNorm)) {
-                    setAimMode(nowLocked, anchor);
-                }
-                event->accept();
-                return;
-            }
-        }
-    } else {
+    if (!isKeymapperVisible()) {
         if ((event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) ||
             event->key() == Qt::Key_F11) {
             event->ignore();
             return;
         }
-        // When Keymapping is OFF, forward 100% of native keyPressEvent to Wayland wl_keyboard
-        if (m_inputMapper && activeSurface) {
-            quint32 scanCode = event->nativeScanCode();
-            m_inputMapper->forwardNativeKey(scanCode, true, activeSurface);
-            if (m_compositor) m_compositor->flush();
-            event->accept();
-            return;
-        }
+    }
+
+    if (m_ipcFd >= 0) {
+        sendKeyEventToCompositor(static_cast<uint32_t>(event->nativeScanCode()), true);
+        event->accept();
+        return;
     }
     QOpenGLWidget::keyPressEvent(event);
 }
@@ -1336,40 +1673,18 @@ void AndroidCanvas::keyReleaseEvent(QKeyEvent *event)
         return;
     }
 
-    struct wlr_surface *activeSurface = m_compositor ? m_compositor->getRenderableSurface() : nullptr;
-    if (isKeymapperVisible()) {
-        if (m_inputMapper && activeSurface) {
-            quint32 scanCode = event->nativeScanCode();
-            if (m_inputMapper->handleScanCodeUp(scanCode, activeSurface)) {
-                if (m_compositor) m_compositor->flush();
-                bool nowLocked = m_inputMapper->isAimLockActive() || m_inputMapper->isFreeLookActive();
-                QPointF anchor(0.5, 0.5);
-                if (const auto *aim = m_inputMapper->activeAimNode()) {
-                    anchor = QPointF(aim->centerX, aim->centerY);
-                } else if (const auto *fl = m_inputMapper->activeFreeLookNode()) {
-                    anchor = QPointF(fl->centerX, fl->centerY);
-                }
-                if (nowLocked != m_aimModeActive || (nowLocked && anchor != m_aimAnchorNorm)) {
-                    setAimMode(nowLocked, anchor);
-                }
-                event->accept();
-                return;
-            }
-        }
-    } else {
+    if (!isKeymapperVisible()) {
         if ((event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) ||
             event->key() == Qt::Key_F11) {
             event->ignore();
             return;
         }
-        // When Keymapping is OFF, forward 100% of native keyReleaseEvent to Wayland wl_keyboard
-        if (m_inputMapper && activeSurface) {
-            quint32 scanCode = event->nativeScanCode();
-            m_inputMapper->forwardNativeKey(scanCode, false, activeSurface);
-            if (m_compositor) m_compositor->flush();
-            event->accept();
-            return;
-        }
+    }
+
+    if (m_ipcFd >= 0) {
+        sendKeyEventToCompositor(static_cast<uint32_t>(event->nativeScanCode()), false);
+        event->accept();
+        return;
     }
     QOpenGLWidget::keyReleaseEvent(event);
 }

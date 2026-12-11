@@ -34,6 +34,9 @@ public:
     //   2. Standard system install: /usr/bin/linstack, /usr/local/bin/linstack, PATH
     static QString resolveLinstackExecutable();
 
+    // Resolves the standalone linstack-compositor daemon binary path
+    static QString resolveCompositorExecutable();
+
     // Resolves python3 executable
     static QString resolvePython3();
 

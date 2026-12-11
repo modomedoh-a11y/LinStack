@@ -284,6 +284,7 @@ void SettingsDialog::setupUi()
         s.setValue("preferences/confirm_exit", confirmExitEnabled());
         s.setValue("preferences/show_toasts", m_checkShowToasts->isChecked());
         s.setValue("preferences/remember_geometry", m_checkRememberGeometry->isChecked());
+        s.setValue("preferences/close_behavior", closeBehavior());
 
         // 6. Phone Profile
         s.setValue("phone/profile", deviceProfile());
@@ -657,6 +658,30 @@ QWidget *SettingsDialog::createPreferencesTab()
     prefLayout->addWidget(m_checkRememberGeometry);
 
     layout->addWidget(prefGroup);
+
+    auto *closeGroup = new QGroupBox("Close Button Behavior", tab);
+    closeGroup->setStyleSheet("QGroupBox { color: #10B981; font-weight: 700; border: 1px solid #1F2937; border-radius: 6px; margin-top: 6px; padding-top: 14px; }");
+    auto *closeLayout = new QFormLayout(closeGroup);
+
+    m_comboCloseBehavior = new QComboBox(closeGroup);
+    m_comboCloseBehavior->addItem("Close program only (Close UI)");
+    m_comboCloseBehavior->addItem("Close program and Session");
+    m_comboCloseBehavior->addItem("Close program and Service");
+    const int savedCloseBehavior = qBound(0, s.value("preferences/close_behavior", 1).toInt(), 2);
+    m_comboCloseBehavior->setCurrentIndex(savedCloseBehavior);
+    closeLayout->addRow("When closing LinStack:", m_comboCloseBehavior);
+
+    auto *closeDesc = new QLabel(
+        "• Close program only (Close UI): Exits the UI cleanly while keeping the compositor, Android session, and service running.\n"
+        "• Close program and Session: Stops the Android session and compositor while keeping the background service active.\n"
+        "• Close program and Service: Stops the Android session, compositor, and linstack-container.service.",
+        closeGroup
+    );
+    closeDesc->setWordWrap(true);
+    closeDesc->setStyleSheet("color: #9CA3AF; font-size: 11px;");
+    closeLayout->addRow(closeDesc);
+
+    layout->addWidget(closeGroup);
     layout->addStretch(1);
     return tab;
 }
@@ -1000,6 +1025,11 @@ bool SettingsDialog::isSwiftShaderEnabled() const
 bool SettingsDialog::confirmExitEnabled() const
 {
     return m_checkConfirmExit ? m_checkConfirmExit->isChecked() : true;
+}
+
+int SettingsDialog::closeBehavior() const
+{
+    return m_comboCloseBehavior ? qBound(0, m_comboCloseBehavior->currentIndex(), 2) : 1;
 }
 
 void SettingsDialog::paintEvent(QPaintEvent *event)

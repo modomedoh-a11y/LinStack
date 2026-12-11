@@ -13,6 +13,7 @@
 
 #include <QObject>
 #include <QProcess>
+#include <QPointer>
 #include <QTcpSocket>
 #include <QTimer>
 #include <QString>
@@ -104,6 +105,7 @@ public:
     // --- Container Lifecycle (systemctl / linstack container) ---
     void startContainerService();
     void stopContainerService();
+    bool stopContainerServiceSync(int timeoutMs = 10000);
     void restartContainerService();
     ContainerState containerState() const { return m_containerState; }
 
@@ -113,9 +115,12 @@ public:
     int desiredHeight() const { return m_desiredHeight; }
     void startSession();
     void stopSession();
+    void prepareForUiOnlyExit();
+    void markReconnectedSession();
     void launchFullUi();
     bool isSessionRunning() const;
     bool isSessionActive() const { return m_sessionState == SessionState::Active; }
+    bool wasAlreadyRunning() const { return m_wasAlreadyRunning; }
     SessionState sessionState() const { return m_sessionState; }
     void setHasFirstFrame(bool hasFrame);
     bool hasFirstFrame() const { return m_hasFirstFrame; }
@@ -184,6 +189,9 @@ private slots:
 private:
     void setContainerState(ContainerState state);
     void setSessionState(SessionState state);
+    void stopBackgroundTimers();
+    void terminateTransientProcesses(bool includeScripts);
+    QString waylandDisplayName() const;
     void executeScriptCommand(const QString &operationName, const QStringList &scriptArgs);
     void executeInstallProcess(const QString &apkPath);
     void executeAdbInstallProcess(const QString &apkPath) { executeInstallProcess(apkPath); }
@@ -195,6 +203,7 @@ private:
     // Active long-running session process
     QProcess *m_sessionProcess = nullptr;
     QProcess *m_uiProcess = nullptr;
+    QPointer<QProcess> m_statusProcess;
     QTimer *m_sessionPollTimer = nullptr;
     QTimer *m_uiRetryTimer = nullptr;
     QTimer *m_bootWatchdogTimer = nullptr;
