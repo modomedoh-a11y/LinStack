@@ -613,6 +613,14 @@ void AndroidCanvas::updateCanvasGeometry()
     }
 }
 
+bool AndroidCanvas::event(QEvent *e)
+{
+    if (e->type() == QEvent::ScreenChangeInternal) {
+        sendGeometryToCompositor();
+    }
+    return QOpenGLWidget::event(e);
+}
+
 void AndroidCanvas::initializeGL()
 {
     LOG_INFO("AndroidCanvas", "Initializing OpenGL ES 2.0 / Cached DMA-BUF Client Renderer...");
@@ -1267,6 +1275,9 @@ void AndroidCanvas::sendGeometryToCompositor()
     g.androidW = qMax(1, arW);
     g.androidH = qMax(1, arH);
     g.densityDpi = qMax(120, QSettings("LinStack", "LinStack").value("display/dpi", 160).toInt());
+    QScreen *scr = (window() && window()->screen()) ? window()->screen() : QGuiApplication::primaryScreen();
+    int physScreenH = (scr && scr->size().height() > 0) ? qRound(scr->size().height() * scr->devicePixelRatio()) : 1080;
+    g.screenH = qMax(1, physScreenH);
     linstack::ipc::sendIpcPacket(m_ipcFd, linstack::ipc::MsgType::SetGeometry, &g, sizeof(g));
 }
 

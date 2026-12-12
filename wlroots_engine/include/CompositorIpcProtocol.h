@@ -135,6 +135,7 @@ struct GeometryPayload {
     int32_t androidW;
     int32_t androidH;
     int32_t densityDpi;
+    int32_t screenH;
 };
 
 struct ResolutionPayload {

@@ -244,8 +244,8 @@ bool WaylandSurfaceRenderer::drawQuad(GLuint program, GLint uProj, GLint uTex,
 
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(texTarget, texId);
-    glTexParameteri(texTarget, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(texTarget, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(texTarget, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(texTarget, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(texTarget, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(texTarget, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glUniform1i(uTex, 0);

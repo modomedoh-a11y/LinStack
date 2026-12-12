@@ -680,7 +680,7 @@ private:
                         GeometryPayload g{};
                         std::memcpy(&g, msg.payload.data(), sizeof(g));
                         m_viewport = ViewportRect{g.vpX, g.vpY, g.vpW, g.vpH};
-                        m_inputMapper->setGeometry(m_viewport, g.androidW, g.androidH);
+                        m_inputMapper->setGeometry(m_viewport, g.androidW, g.androidH, g.screenH);
                         if (g.densityDpi >= 120) {
                             m_inputMapper->setDensityDpi(g.densityDpi);
                         }

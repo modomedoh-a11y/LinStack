@@ -115,6 +115,7 @@ signals:
     void androidFpsUpdated(int fps);
 
 protected:
+    bool event(QEvent *e) override;
     void initializeGL() override;
     void paintGL() override;
     void resizeGL(int w, int h) override;

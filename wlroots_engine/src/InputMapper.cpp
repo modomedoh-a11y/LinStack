@@ -44,10 +44,11 @@ void InputMapper::releaseSlot(int32_t slot) {
     }
 }
 
-void InputMapper::setGeometry(const ViewportRect &viewport, int androidWidth, int androidHeight) {
+void InputMapper::setGeometry(const ViewportRect &viewport, int androidWidth, int androidHeight, int screenHeight) {
     m_viewport = viewport;
     m_androidWidth = std::max(1, androidWidth);
     m_androidHeight = std::max(1, androidHeight);
+    if (screenHeight > 0) m_screenHeight = screenHeight;
 }
 
 void InputMapper::windowToAndroid(int winX, int winY, double &outAndroidX, double &outAndroidY) const {
@@ -949,7 +950,7 @@ bool InputMapper::handleMouseMove(int winX, int winY, float deltaX, float deltaY
             tweakScaleX = 1.0 / (1.0 + (dampingK * normDistX));
         }
 
-        const double refScale = static_cast<double>(std::max(1, m_viewport.height));
+        const double refScale = static_cast<double>(std::max(1, m_screenHeight));
         const double scaleFactor = static_cast<double>(m_androidHeight) / refScale;
         float pixelDx = static_cast<float>(static_cast<double>(deltaX) * static_cast<double>(fl.sensitivityX) * scaleFactor * tweakScaleX);
         float pixelDy = static_cast<float>(static_cast<double>(deltaY) * static_cast<double>(fl.sensitivityY) * scaleFactor);
@@ -1009,7 +1010,7 @@ bool InputMapper::handleMouseMove(int winX, int winY, float deltaX, float deltaY
             tweakScaleX = 1.0 / (1.0 + (dampingK * normDistX));
         }
 
-        const double refScale = static_cast<double>(std::max(1, m_viewport.height));
+        const double refScale = static_cast<double>(std::max(1, m_screenHeight));
         const double scaleFactor = static_cast<double>(m_androidHeight) / refScale;
         double rawPixelDx = (static_cast<double>(deltaX) * static_cast<double>(aim->sensitivityX) * scaleFactor * tweakScaleX) + m_subPixelRemX;
         double rawPixelDy = (static_cast<double>(deltaY) * static_cast<double>(aim->sensitivityY) * scaleFactor) + m_subPixelRemY;

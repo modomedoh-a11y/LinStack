@@ -126,7 +126,7 @@ public:
     void setSeat(struct wlr_seat *seat) { m_seat = seat; }
     void setRelativePointerManager(struct wlr_relative_pointer_manager_v1 *mgr) { m_relPointerMgr = mgr; }
 
-    void setGeometry(const ViewportRect &viewport, int androidWidth, int androidHeight);
+    void setGeometry(const ViewportRect &viewport, int androidWidth, int androidHeight, int screenHeight = 1080);
     void setDensityDpi(int dpi) { m_densityDpi = std::max(120, dpi); }
     void windowToAndroid(int winX, int winY, double &outAndroidX, double &outAndroidY) const;
     void windowToNormalized(int winX, int winY, float &outNormX, float &outNormY) const;
@@ -192,6 +192,7 @@ private:
     ViewportRect m_viewport;
     int m_androidWidth = 1920;
     int m_androidHeight = 1080;
+    int m_screenHeight = 1080;
     int m_densityDpi = 160;
 
     std::vector<KeyNode> m_tapNodes;
