@@ -107,7 +107,8 @@ AndroidCanvas::AndroidCanvas(QWidget *parent)
     fmt.setRenderableType(QSurfaceFormat::OpenGLES);
     fmt.setVersion(2, 0);
     fmt.setAlphaBufferSize(0); // Fully opaque, prevents transparent see-through buffer
-    fmt.setSwapInterval(1);
+    bool vsyncOn = QSettings("LinStack", "LinStack").value("perf/vsync", true).toBool();
+    fmt.setSwapInterval(vsyncOn ? 1 : 0);
     setFormat(fmt);
 
     setAcceptDrops(true);
@@ -151,6 +152,12 @@ AndroidCanvas::AndroidCanvas(QWidget *parent)
     m_aspectRatio = std::make_unique<AspectRatioWindow>(m_baseWidth, m_baseHeight);
     m_simulatedActive = true;
 
+    {
+        QSettings s("LinStack", "LinStack");
+        m_showFpsOverlay = s.value("perf/show_fps", true).toBool();
+        m_fpsOverlayScale = qBound(70, s.value("perf/fps_scale", 100).toInt(), 180);
+        m_fpsUpdateIntervalMs = qBound(250, s.value("perf/fps_interval_ms", 500).toInt(), 2000);
+    }
     setupUi();
     initWaylandCompositor();
     refreshInstalledApps();
@@ -518,6 +525,44 @@ void AndroidCanvas::setOrientation(Orientation orientation)
                                                     : "Screen rotated to Portrait (9:16)");
 }
 
+void AndroidCanvas::setFpsOverlaySettings(bool show, int scalePercent, int intervalMs)
+{
+    m_showFpsOverlay = show;
+    m_fpsOverlayScale = qBound(70, scalePercent, 180);
+    m_fpsUpdateIntervalMs = qBound(250, intervalMs, 2000);
+    if (m_ipcFd >= 0) {
+        linstack::ipc::FpsIntervalPayload fp{};
+        fp.intervalMs = static_cast<uint32_t>(m_fpsUpdateIntervalMs);
+        linstack::ipc::sendIpcPacket(m_ipcFd, linstack::ipc::MsgType::SetFpsInterval, &fp, sizeof(fp));
+    }
+    update();
+}
+
+void AndroidCanvas::setVsyncEnabled(bool enabled)
+{
+    QSurfaceFormat fmt = format();
+    fmt.setSwapInterval(enabled ? 1 : 0);
+    setFormat(fmt);
+    if (context() && context()->surface()) {
+        makeCurrent();
+        if (EGLDisplay dpy = eglGetCurrentDisplay(); dpy != EGL_NO_DISPLAY) {
+            eglSwapInterval(dpy, enabled ? 1 : 0);
+        }
+        doneCurrent();
+    }
+}
+
+void AndroidCanvas::setEcoMode(bool active)
+{
+    m_ecoModeActive = active;
+    if (m_ipcFd >= 0) {
+        linstack::ipc::EcoModePayload ep{};
+        ep.active = active ? 1 : 0;
+        linstack::ipc::sendIpcPacket(m_ipcFd, linstack::ipc::MsgType::SetEcoMode, &ep, sizeof(ep));
+    }
+    update();
+}
+
 void AndroidCanvas::setBaseResolution(int baseWidth, int baseHeight)
 {
     m_baseWidth  = qMax(1, baseWidth);
@@ -776,7 +821,8 @@ void AndroidCanvas::paintEvent(QPaintEvent *event)
 {
     QOpenGLWidget::paintEvent(event);
 
-    if (m_hasFirstFrame && !m_isDragOver) return;
+    const bool isFullscreenNow = (window() && window()->isFullScreen());
+    if (m_hasFirstFrame && !m_isDragOver && (!m_showFpsOverlay || !isFullscreenNow)) return;
 
     if (!isValid()) return;
 
@@ -835,6 +881,38 @@ void AndroidCanvas::paintEvent(QPaintEvent *event)
         p.setFont(f);
         p.drawText(QRectF(cx - 200, cy + 5, 400, 24), Qt::AlignCenter, "Direct injection into LinStack container environment");
     }
+
+    const bool isFullscreen = (window() && window()->isFullScreen());
+    if (m_hasFirstFrame && m_showFpsOverlay && isFullscreen) {
+        const qreal sc = qBound(0.7, m_fpsOverlayScale / 100.0, 1.8);
+        const QRect &vp = m_viewportRect.isValid() ? m_viewportRect : rect();
+
+        QFont f = p.font();
+        f.setFamily("monospace");
+        f.setPointSizeF(9.5 * sc);
+        f.setBold(true);
+        p.setFont(f);
+
+        int displayFps = m_ecoModeActive ? 1 : m_currentAndroidFps;
+        QString fpsStr = QString("%1 FPS").arg(displayFps);
+
+        QFontMetricsF fm(f);
+        const qreal padX = 5.0 * sc;
+        const qreal padY = 2.0 * sc;
+        const qreal badgeW = fm.horizontalAdvance(fpsStr) + padX * 2.0;
+        const qreal badgeH = fm.height() + padY * 2.0;
+
+        // Flush directly against the bottom-left corner (margin = 0)
+        QRectF hudRect(vp.x(), vp.y() + vp.height() - badgeH, badgeW, badgeH);
+
+        p.setBrush(QColor(11, 15, 25, 220));
+        QColor borderColor = m_ecoModeActive ? Theme::ColorWarning : Theme::ColorEmerald;
+        p.setPen(QPen(borderColor, 1.0));
+        p.drawRect(hudRect);
+
+        p.setPen(m_ecoModeActive ? Theme::ColorWarning : Theme::ColorNeon);
+        p.drawText(hudRect, Qt::AlignCenter, fpsStr);
+    }
 }
 
 bool AndroidCanvas::tryConnectCompositorSocket()
@@ -877,6 +955,15 @@ bool AndroidCanvas::tryConnectCompositorSocket()
     hello.version = linstack::ipc::kIpcVersion;
     hello.targetWidth = static_cast<uint32_t>(m_baseWidth);
     hello.targetHeight = static_cast<uint32_t>(m_baseHeight);
+    if (!settings.contains("perf/fps")) {
+        int defaultFps = 60;
+        if (QScreen *scr = QGuiApplication::primaryScreen()) {
+            if (scr->refreshRate() >= 24.0) {
+                defaultFps = qBound(30, qRound(scr->refreshRate()), 240);
+            }
+        }
+        settings.setValue("perf/fps", defaultFps);
+    }
     hello.targetFps = static_cast<uint32_t>(qBound(15, settings.value("perf/fps", 60).toInt(), 240));
     hello.densityDpi = static_cast<uint32_t>(qMax(120, settings.value("display/dpi", 160).toInt()));
     hello.keymapperVisible = isKeymapperVisible() ? 1 : 0;
@@ -889,6 +976,7 @@ bool AndroidCanvas::tryConnectCompositorSocket()
 
     sendGeometryToCompositor();
     sendProfileToCompositor();
+    setFpsOverlaySettings(m_showFpsOverlay, m_fpsOverlayScale, m_fpsUpdateIntervalMs);
     return true;
 }
 
@@ -910,7 +998,7 @@ void AndroidCanvas::initWaylandCompositor()
     bool connected = tryConnectCompositorSocket();
 
     if (!connected) {
-        int fps = QSettings("LinStack", "LinStack").value("perf/fps", 60).toInt();
+        int fps = QSettings("LinStack", "LinStack").value("perf/fps", 0).toInt();
         if (fps <= 0) {
             fps = 60;
             if (QScreen *scr = this->screen() ? this->screen() : QGuiApplication::primaryScreen()) {
@@ -1050,6 +1138,11 @@ void AndroidCanvas::processCompositorMessages()
                 if (msg.payload.size() >= sizeof(linstack::ipc::InputStatePayload)) {
                     linstack::ipc::InputStatePayload is{};
                     std::memcpy(&is, msg.payload.data(), sizeof(is));
+                    if (m_currentAndroidFps != static_cast<int>(is.androidFps)) {
+                        m_currentAndroidFps = static_cast<int>(is.androidFps);
+                        emit androidFpsUpdated(m_currentAndroidFps);
+                        if (m_showFpsOverlay) update();
+                    }
                     m_remoteSmartCasting = (is.smartCasting != 0);
                     const bool nowLocked = (is.aimLocked != 0);
                     const QPointF anchor(is.anchorX, is.anchorY);

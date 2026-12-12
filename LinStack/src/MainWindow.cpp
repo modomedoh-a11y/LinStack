@@ -404,6 +404,12 @@ void MainWindow::setupUi()
         }
     });
 
+    connect(m_canvas, &AndroidCanvas::androidFpsUpdated, this, [this](int fps) {
+        if (m_titleBar) {
+            m_titleBar->setFpsValue(fps, m_sideToolBar && m_sideToolBar->isEcoModeActive());
+        }
+    });
+
     connect(m_canvas, &AndroidCanvas::firstFrameRendered, this, [this]() {
         m_titleBar->setEngineStatus("Session Active", true);
         if (m_service) {
@@ -723,12 +729,16 @@ void MainWindow::handleFullscreenToggle()
 
 void MainWindow::handleEcoModeToggle(bool active)
 {
+    if (m_canvas) {
+        m_canvas->setEcoMode(active);
+        m_titleBar->setFpsValue(m_canvas->currentAndroidFps(), active);
+    }
     if (active) {
         m_titleBar->setEngineStatus("Eco Mode (Throttled)", false);
-        m_canvas->showToast("⚡ Eco Mode Active: Background framerate clamped to 1 FPS (cgroups v2)");
+        m_canvas->showToast("⚡ Eco Mode Active: Framerate clamped to 1 FPS");
     } else {
         m_titleBar->setEngineStatus("LinStack Ready", true);
-        m_canvas->showToast("⚡ Eco Mode Disabled: Full performance restored (60-240 FPS)");
+        m_canvas->showToast("⚡ Eco Mode Disabled: Full performance restored");
     }
 }
 
@@ -969,6 +979,12 @@ void MainWindow::handleSettings()
                 if (m_uinputBridge) m_uinputBridge->closeDevice();
             }
             if (m_settingsDialog->isSharedStorageEnabled()) mountShared(m_settingsDialog->sharedStoragePath(), false); else unmountShared(false);
+            if (m_canvas) {
+                m_canvas->setVsyncEnabled(m_settingsDialog->isVsyncEnabled());
+                m_canvas->setFpsOverlaySettings(m_settingsDialog->isShowFpsEnabled(), m_settingsDialog->fpsOverlayScale(), m_settingsDialog->fpsUpdateIntervalMs());
+                QSize curRes = m_settingsDialog->baseResolutionSize();
+                m_canvas->setBaseResolution(curRes.width(), curRes.height());
+            }
             // Apply selected display resolution (Native, Preset, or Custom)
             QSize targetRes = m_settingsDialog->baseResolutionSize();
             if (targetRes.width() > 0 && targetRes.height() > 0) {

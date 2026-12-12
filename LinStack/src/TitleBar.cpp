@@ -112,6 +112,18 @@ void TitleBar::setupUi()
     );
     layout->addWidget(m_statusText);
 
+    m_fpsBadge = new QLabel("-- FPS", this);
+    m_fpsBadge->setStyleSheet(
+        "background-color: rgba(16, 185, 129, 0.12);"
+        "color: #00FF66;"
+        "border: 1px solid rgba(16, 185, 129, 0.35);"
+        "border-radius: 4px;"
+        "padding: 1px 6px;"
+        "font-size: 10px;"
+        "font-weight: 700;"
+        "font-family: monospace;"
+    );
+    layout->addWidget(m_fpsBadge);
 
     layout->addStretch(1);
 
@@ -197,6 +209,18 @@ void TitleBar::setEngineStatus(const QString &text, bool active)
         m_statusDot->setStyleSheet("background-color: #00FF66; border-radius: 4px;");
     } else {
         m_statusDot->setStyleSheet("background-color: #F59E0B; border-radius: 4px;");
+    }
+}
+
+void TitleBar::setFpsValue(int fps, bool ecoMode)
+{
+    if (!m_fpsBadge) return;
+    if (ecoMode) {
+        m_fpsBadge->setText("1 FPS (ECO)");
+        m_fpsBadge->setStyleSheet("background-color: rgba(245, 158, 11, 0.15); color: #F59E0B; border: 1px solid rgba(245, 158, 11, 0.4); border-radius: 4px; padding: 1px 6px; font-size: 10px; font-weight: 700; font-family: monospace;");
+    } else {
+        m_fpsBadge->setText(QString("%1 FPS").arg(fps));
+        m_fpsBadge->setStyleSheet("background-color: rgba(16, 185, 129, 0.12); color: #00FF66; border: 1px solid rgba(16, 185, 129, 0.35); border-radius: 4px; padding: 1px 6px; font-size: 10px; font-weight: 700; font-family: monospace;");
     }
 }
 

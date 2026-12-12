@@ -257,6 +257,9 @@ void SettingsDialog::setupUi()
         s.setValue("perf/mode", m_comboPerfMode->currentIndex());
         s.setValue("perf/fps", m_sliderFps->value());
         s.setValue("perf/vsync", isVsyncEnabled());
+        s.setValue("perf/show_fps", isShowFpsEnabled());
+        s.setValue("perf/fps_scale", fpsOverlayScale());
+        s.setValue("perf/fps_interval_ms", fpsUpdateIntervalMs());
 
         // 2. Display
         s.setValue("display/orientation", m_radioPortrait->isChecked() ? 1 : 0);
@@ -337,20 +340,52 @@ QWidget *SettingsDialog::createPerformanceTab()
     auto *fpsLayout = new QVBoxLayout(fpsGroup);
     auto *fpsH = new QHBoxLayout();
 
-    int savedFps = s.value("perf/fps", 120).toInt();
+    auto detectCurrentMonitorHz = []() -> int {
+        if (QScreen *scr = QGuiApplication::primaryScreen()) {
+            if (scr->refreshRate() >= 24.0) {
+                return qBound(30, qRound(scr->refreshRate()), 240);
+            }
+        }
+        return 60;
+    };
+    int monitorHz = detectCurrentMonitorHz();
+    if (!s.contains("perf/fps")) {
+        s.setValue("perf/fps", monitorHz);
+    }
+    int savedFps = qBound(30, s.value("perf/fps", monitorHz).toInt(), 240);
     m_sliderFps = new QSlider(Qt::Horizontal, fpsGroup);
-    m_sliderFps->setRange(60, 240);
+    m_sliderFps->setRange(30, 240);
     m_sliderFps->setSingleStep(15);
     m_sliderFps->setValue(savedFps);
 
     m_lblFpsValue = new QLabel(QString("%1 FPS").arg(savedFps), fpsGroup);
     m_lblFpsValue->setStyleSheet("color: #00FF66; font-weight: 700; font-family: monospace; min-width: 70px;");
-    connect(m_sliderFps, &QSlider::valueChanged, this, [this](int val) {
+
+    m_lblFpsWarn = new QLabel(fpsGroup);
+    m_lblFpsWarn->setWordWrap(true);
+    m_lblFpsWarn->setStyleSheet("color: #F59E0B; font-size: 11px; font-weight: 600; padding-top: 2px;");
+    auto updateFpsWarning = [this, detectCurrentMonitorHz](int val) {
+        int monitorHz = detectCurrentMonitorHz();
+        if (val > monitorHz) {
+            m_lblFpsWarn->setText(
+                QString("⚠️ Notice: Your display refresh rate is %1 Hz. You will not visually see more than %1 FPS.")
+                    .arg(monitorHz)
+            );
+            m_lblFpsWarn->show();
+        } else {
+            m_lblFpsWarn->hide();
+        }
+    };
+    updateFpsWarning(savedFps);
+
+    connect(m_sliderFps, &QSlider::valueChanged, this, [this, updateFpsWarning](int val) {
         m_lblFpsValue->setText(QString("%1 FPS").arg(val));
+        updateFpsWarning(val);
     });
     fpsH->addWidget(m_sliderFps);
     fpsH->addWidget(m_lblFpsValue);
     fpsLayout->addLayout(fpsH);
+    fpsLayout->addWidget(m_lblFpsWarn);
 
     // Wayland V-Sync toggle
     m_checkVsync = new QCheckBox("Synchronize with Wayland Compositor V-Sync", fpsGroup);
@@ -358,6 +393,67 @@ QWidget *SettingsDialog::createPerformanceTab()
     fpsLayout->addWidget(m_checkVsync);
 
     layout->addWidget(fpsGroup);
+
+    // FPS Counter HUD Group
+    auto *hudGroup = new QGroupBox("On-Screen FPS Counter (Fullscreen Bottom-Left HUD)", tab);
+    hudGroup->setStyleSheet("QGroupBox { color: #10B981; font-weight: 700; border: 1px solid #1F2937; border-radius: 6px; margin-top: 6px; padding-top: 14px; }");
+    auto *hudLayout = new QVBoxLayout(hudGroup);
+    hudLayout->setSpacing(10);
+
+    m_checkShowFps = new QCheckBox("Show FPS counter on screen", hudGroup);
+    m_checkShowFps->setChecked(s.value("perf/show_fps", true).toBool());
+    hudLayout->addWidget(m_checkShowFps);
+
+    auto *scaleRow = new QHBoxLayout();
+    auto *lblScale = new QLabel("HUD Size:", hudGroup);
+    lblScale->setStyleSheet("color: #9CA3AF; font-size: 12px;");
+    int savedScale = qBound(70, s.value("perf/fps_scale", 100).toInt(), 180);
+    m_sliderFpsScale = new QSlider(Qt::Horizontal, hudGroup);
+    m_sliderFpsScale->setRange(70, 180);
+    m_sliderFpsScale->setSingleStep(5);
+    m_sliderFpsScale->setValue(savedScale);
+    m_sliderFpsScale->setEnabled(m_checkShowFps->isChecked());
+
+    m_lblFpsScaleVal = new QLabel(QString("%1%").arg(savedScale), hudGroup);
+    m_lblFpsScaleVal->setStyleSheet("color: #00FF66; font-weight: 700; font-family: monospace; min-width: 50px;");
+    connect(m_sliderFpsScale, &QSlider::valueChanged, this, [this](int val) {
+        m_lblFpsScaleVal->setText(QString("%1%").arg(val));
+    });
+    connect(m_checkShowFps, &QCheckBox::toggled, m_sliderFpsScale, &QSlider::setEnabled);
+
+    scaleRow->addWidget(lblScale);
+    scaleRow->addWidget(m_sliderFpsScale);
+    scaleRow->addWidget(m_lblFpsScaleVal);
+    hudLayout->addLayout(scaleRow);
+
+    auto *intervalRow = new QHBoxLayout();
+    auto *lblInterval = new QLabel("Update Rate:", hudGroup);
+    lblInterval->setStyleSheet("color: #9CA3AF; font-size: 12px;");
+    int savedInterval = qBound(250, s.value("perf/fps_interval_ms", 500).toInt(), 2000);
+    m_sliderFpsInterval = new QSlider(Qt::Horizontal, hudGroup);
+    m_sliderFpsInterval->setRange(250, 2000);
+    m_sliderFpsInterval->setSingleStep(50);
+    m_sliderFpsInterval->setPageStep(250);
+    m_sliderFpsInterval->setValue(savedInterval);
+
+    auto formatInterval = [](int ms) -> QString {
+        if (ms >= 1000) {
+            return QString("%1 s").arg(ms / 1000.0, 0, 'f', (ms % 1000 == 0) ? 0 : 2);
+        }
+        return QString("%1 ms").arg(ms);
+    };
+    m_lblFpsIntervalVal = new QLabel(formatInterval(savedInterval), hudGroup);
+    m_lblFpsIntervalVal->setStyleSheet("color: #00FF66; font-weight: 700; font-family: monospace; min-width: 55px;");
+    connect(m_sliderFpsInterval, &QSlider::valueChanged, this, [this, formatInterval](int val) {
+        m_lblFpsIntervalVal->setText(formatInterval(val));
+    });
+
+    intervalRow->addWidget(lblInterval);
+    intervalRow->addWidget(m_sliderFpsInterval);
+    intervalRow->addWidget(m_lblFpsIntervalVal);
+    hudLayout->addLayout(intervalRow);
+
+    layout->addWidget(hudGroup);
     layout->addStretch(1);
     return tab;
 }
@@ -942,6 +1038,21 @@ QWidget *SettingsDialog::createAdvancedTab()
 int SettingsDialog::targetFps() const
 {
     return m_sliderFps ? m_sliderFps->value() : 120;
+}
+
+bool SettingsDialog::isShowFpsEnabled() const
+{
+    return m_checkShowFps ? m_checkShowFps->isChecked() : true;
+}
+
+int SettingsDialog::fpsOverlayScale() const
+{
+    return m_sliderFpsScale ? m_sliderFpsScale->value() : 100;
+}
+
+int SettingsDialog::fpsUpdateIntervalMs() const
+{
+    return m_sliderFpsInterval ? m_sliderFpsInterval->value() : 500;
 }
 
 QString SettingsDialog::resolution() const

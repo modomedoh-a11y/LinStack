@@ -44,6 +44,8 @@ enum class MsgType : uint32_t {
     Recents = 10,
     SetProfile = 11,
     Shutdown = 12,
+    SetEcoMode = 13,
+    SetFpsInterval = 14,
 
     // Daemon -> Client
     DaemonHello = 101,
@@ -179,9 +181,18 @@ struct SystemKeyPayload {
 struct InputStatePayload {
     uint8_t aimLocked;
     uint8_t smartCasting;
-    uint8_t reserved[2];
+    uint16_t androidFps;
     float anchorX;
     float anchorY;
+};
+
+struct EcoModePayload {
+    uint8_t active;
+    uint8_t reserved[3];
+};
+
+struct FpsIntervalPayload {
+    uint32_t intervalMs;
 };
 
 struct ProfileHeaderPayload {

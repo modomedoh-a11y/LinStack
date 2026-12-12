@@ -33,6 +33,9 @@ public:
     explicit SettingsDialog(QWidget *parent = nullptr);
 
     int     targetFps()          const;
+    bool    isShowFpsEnabled()   const;
+    int     fpsOverlayScale()    const;
+    int     fpsUpdateIntervalMs() const;
     QString resolution()         const;
     QSize   baseResolutionSize() const; // Parsed QSize from the resolution combo
     int     dpi()                const;
@@ -74,7 +77,13 @@ private:
     QComboBox *m_comboPerfMode = nullptr;
     QSlider   *m_sliderFps     = nullptr;
     QLabel    *m_lblFpsValue   = nullptr;
+    QLabel    *m_lblFpsWarn    = nullptr;
     QCheckBox *m_checkVsync     = nullptr;
+    QCheckBox *m_checkShowFps   = nullptr;
+    QSlider   *m_sliderFpsScale = nullptr;
+    QLabel    *m_lblFpsScaleVal = nullptr;
+    QSlider   *m_sliderFpsInterval = nullptr;
+    QLabel    *m_lblFpsIntervalVal = nullptr;
 
     // 2. Display
     QRadioButton *m_radioLandscape  = nullptr;

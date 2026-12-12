@@ -713,6 +713,8 @@ enum class MsgType : uint32_t {
     Recents = 10,
     SetProfile = 11,
     Shutdown = 12,
+    SetEcoMode = 13,
+    SetFpsInterval = 14,
 
     // Daemon -> Client
     DaemonHello = 101,
@@ -848,9 +850,18 @@ struct SystemKeyPayload {
 struct InputStatePayload {
     uint8_t aimLocked;
     uint8_t smartCasting;
-    uint8_t reserved[2];
+    uint16_t androidFps;
     float anchorX;
     float anchorY;
+};
+
+struct EcoModePayload {
+    uint8_t active;
+    uint8_t reserved[3];
+};
+
+struct FpsIntervalPayload {
+    uint32_t intervalMs;
 };
 
 struct ProfileHeaderPayload {
@@ -4235,7 +4246,7 @@ public:
           m_width(std::max(1, width)),
           m_height(std::max(1, height)),
           m_requestedFps(std::clamp(fps, 15, 240)),
-          m_effectiveFps(std::clamp(fps, 15, 75)) {
+          m_effectiveFps(std::clamp(fps, 15, 240)) {
         m_minFrameIntervalUs = 1000000LL / std::max(1, m_effectiveFps);
         m_viewport = ViewportRect{0, 0, m_width, m_height};
     }
@@ -4468,6 +4479,7 @@ private:
         InputStatePayload st{};
         st.aimLocked = locked ? 1 : 0;
         st.smartCasting = smartCast ? 1 : 0;
+        st.androidFps = m_currentAndroidFps;
         st.anchorX = anchorX;
         st.anchorY = anchorY;
         if (!sendIpcPacket(m_clientFd, MsgType::InputState, &st, sizeof(st))) {
@@ -4596,6 +4608,7 @@ private:
         }
 
         if (exported) {
+            m_androidFrameCount++;
             m_clientCreditAvailable = false;
             m_pendingCommit = false;
             m_lastExportUs = nowUs;
@@ -4756,7 +4769,8 @@ private:
 
                         if (hello.targetFps >= 15) {
                             m_requestedFps = std::clamp<int>(hello.targetFps, 15, 240);
-                            m_effectiveFps = std::clamp<int>(hello.targetFps, 15, 75);
+                            int maxAllowed = m_clientForceShm ? 75 : 240;
+                            m_effectiveFps = m_ecoMode ? 1 : std::min(m_requestedFps, maxAllowed);
                             m_minFrameIntervalUs = 1000000LL / std::max(1, m_effectiveFps);
                         }
                         if (hello.densityDpi >= 120 && m_inputMapper) {
@@ -4810,6 +4824,8 @@ private:
                                 std::cerr << "[linstack-compositor] Client reported DMA-BUF import failure; switching to memfd SHM fallback." << std::endl;
                             }
                             m_clientForceShm = true;
+                            m_effectiveFps = m_ecoMode ? 1 : std::min(m_requestedFps, 75);
+                            m_minFrameIntervalUs = 1000000LL / std::max(1, m_effectiveFps);
                             m_pendingCommit = true;
                             m_lastExportUs = 0;
                         }
@@ -4835,7 +4851,8 @@ private:
                         std::memcpy(&r, msg.payload.data(), sizeof(r));
                         if (r.fps >= 15) {
                             m_requestedFps = std::clamp(r.fps, 15, 240);
-                            m_effectiveFps = std::clamp(r.fps, 15, 75);
+                            int maxAllowed = m_clientForceShm ? 75 : 240;
+                            m_effectiveFps = m_ecoMode ? 1 : std::min(m_requestedFps, maxAllowed);
                             m_minFrameIntervalUs = 1000000LL / std::max(1, m_effectiveFps);
                         }
                         if (r.baseWidth > 0 && r.baseHeight > 0 && m_compositor) {
@@ -4925,6 +4942,26 @@ private:
                     handleProfilePacket(msg.payload);
                     break;
                 }
+                case MsgType::SetFpsInterval: {
+                    if (msg.payload.size() >= sizeof(FpsIntervalPayload)) {
+                        FpsIntervalPayload fp{};
+                        std::memcpy(&fp, msg.payload.data(), sizeof(fp));
+                        uint32_t clampedMs = std::clamp<uint32_t>(fp.intervalMs, 250u, 2000u);
+                        m_fpsCalcIntervalUs = static_cast<int64_t>(clampedMs) * 1000LL;
+                    }
+                    break;
+                }
+                case MsgType::SetEcoMode: {
+                    if (msg.payload.size() >= sizeof(EcoModePayload)) {
+                        EcoModePayload ep{};
+                        std::memcpy(&ep, msg.payload.data(), sizeof(ep));
+                        m_ecoMode = (ep.active != 0);
+                        int maxAllowed = m_clientForceShm ? 75 : 240;
+                        m_effectiveFps = m_ecoMode ? 1 : std::min(m_requestedFps, maxAllowed);
+                        m_minFrameIntervalUs = 1000000LL / std::max(1, m_effectiveFps);
+                    }
+                    break;
+                }
                 case MsgType::Shutdown: {
                     std::cout << "[linstack-compositor] Received clean shutdown command." << std::endl;
                     g_running.store(false, std::memory_order_relaxed);
@@ -5008,8 +5045,17 @@ private:
                 break;
             }
 
-            // InputMapper periodic tick (10ms while client connected)
+            // InputMapper periodic tick & Android FPS calculation
             const int64_t nowUs = nowMonotonicUs();
+            if (m_lastFpsCalcUs == 0) {
+                m_lastFpsCalcUs = nowUs;
+            } else if ((nowUs - m_lastFpsCalcUs) >= m_fpsCalcIntervalUs) {
+                const double elapsedSec = static_cast<double>(nowUs - m_lastFpsCalcUs) / 1000000.0;
+                m_currentAndroidFps = static_cast<uint16_t>(std::lround(m_androidFrameCount / elapsedSec));
+                m_androidFrameCount = 0;
+                m_lastFpsCalcUs = nowUs;
+                sendInputStateIfChanged(true);
+            }
             if (m_clientFd >= 0 && (nowUs - lastTickUs) >= 10000) {
                 lastTickUs = nowUs;
                 struct wlr_surface *renderSurf = m_compositor->getRenderableSurface();
@@ -5080,6 +5126,11 @@ private:
     size_t m_shmSize[2] = {0, 0};
     int m_shmSlot = 0;
 
+    bool m_ecoMode = false;
+    uint32_t m_androidFrameCount = 0;
+    uint16_t m_currentAndroidFps = 0;
+    int64_t m_lastFpsCalcUs = 0;
+    int64_t m_fpsCalcIntervalUs = 500000;
     bool m_lastSentAimLocked = false;
     bool m_lastSentSmartCasting = false;
     float m_lastSentAnchorX = 0.5f;
@@ -6572,7 +6623,8 @@ AndroidCanvas::AndroidCanvas(QWidget *parent)
     fmt.setRenderableType(QSurfaceFormat::OpenGLES);
     fmt.setVersion(2, 0);
     fmt.setAlphaBufferSize(0); // Fully opaque, prevents transparent see-through buffer
-    fmt.setSwapInterval(1);
+    bool vsyncOn = QSettings("LinStack", "LinStack").value("perf/vsync", true).toBool();
+    fmt.setSwapInterval(vsyncOn ? 1 : 0);
     setFormat(fmt);
 
     setAcceptDrops(true);
@@ -6616,6 +6668,12 @@ AndroidCanvas::AndroidCanvas(QWidget *parent)
     m_aspectRatio = std::make_unique<AspectRatioWindow>(m_baseWidth, m_baseHeight);
     m_simulatedActive = true;
 
+    {
+        QSettings s("LinStack", "LinStack");
+        m_showFpsOverlay = s.value("perf/show_fps", true).toBool();
+        m_fpsOverlayScale = qBound(70, s.value("perf/fps_scale", 100).toInt(), 180);
+        m_fpsUpdateIntervalMs = qBound(250, s.value("perf/fps_interval_ms", 500).toInt(), 2000);
+    }
     setupUi();
     initWaylandCompositor();
     refreshInstalledApps();
@@ -6983,6 +7041,44 @@ void AndroidCanvas::setOrientation(Orientation orientation)
                                                     : "Screen rotated to Portrait (9:16)");
 }
 
+void AndroidCanvas::setFpsOverlaySettings(bool show, int scalePercent, int intervalMs)
+{
+    m_showFpsOverlay = show;
+    m_fpsOverlayScale = qBound(70, scalePercent, 180);
+    m_fpsUpdateIntervalMs = qBound(250, intervalMs, 2000);
+    if (m_ipcFd >= 0) {
+        linstack::ipc::FpsIntervalPayload fp{};
+        fp.intervalMs = static_cast<uint32_t>(m_fpsUpdateIntervalMs);
+        linstack::ipc::sendIpcPacket(m_ipcFd, linstack::ipc::MsgType::SetFpsInterval, &fp, sizeof(fp));
+    }
+    update();
+}
+
+void AndroidCanvas::setVsyncEnabled(bool enabled)
+{
+    QSurfaceFormat fmt = format();
+    fmt.setSwapInterval(enabled ? 1 : 0);
+    setFormat(fmt);
+    if (context() && context()->surface()) {
+        makeCurrent();
+        if (EGLDisplay dpy = eglGetCurrentDisplay(); dpy != EGL_NO_DISPLAY) {
+            eglSwapInterval(dpy, enabled ? 1 : 0);
+        }
+        doneCurrent();
+    }
+}
+
+void AndroidCanvas::setEcoMode(bool active)
+{
+    m_ecoModeActive = active;
+    if (m_ipcFd >= 0) {
+        linstack::ipc::EcoModePayload ep{};
+        ep.active = active ? 1 : 0;
+        linstack::ipc::sendIpcPacket(m_ipcFd, linstack::ipc::MsgType::SetEcoMode, &ep, sizeof(ep));
+    }
+    update();
+}
+
 void AndroidCanvas::setBaseResolution(int baseWidth, int baseHeight)
 {
     m_baseWidth  = qMax(1, baseWidth);
@@ -7241,7 +7337,8 @@ void AndroidCanvas::paintEvent(QPaintEvent *event)
 {
     QOpenGLWidget::paintEvent(event);
 
-    if (m_hasFirstFrame && !m_isDragOver) return;
+    const bool isFullscreenNow = (window() && window()->isFullScreen());
+    if (m_hasFirstFrame && !m_isDragOver && (!m_showFpsOverlay || !isFullscreenNow)) return;
 
     if (!isValid()) return;
 
@@ -7300,6 +7397,38 @@ void AndroidCanvas::paintEvent(QPaintEvent *event)
         p.setFont(f);
         p.drawText(QRectF(cx - 200, cy + 5, 400, 24), Qt::AlignCenter, "Direct injection into LinStack container environment");
     }
+
+    const bool isFullscreen = (window() && window()->isFullScreen());
+    if (m_hasFirstFrame && m_showFpsOverlay && isFullscreen) {
+        const qreal sc = qBound(0.7, m_fpsOverlayScale / 100.0, 1.8);
+        const QRect &vp = m_viewportRect.isValid() ? m_viewportRect : rect();
+
+        QFont f = p.font();
+        f.setFamily("monospace");
+        f.setPointSizeF(9.5 * sc);
+        f.setBold(true);
+        p.setFont(f);
+
+        int displayFps = m_ecoModeActive ? 1 : m_currentAndroidFps;
+        QString fpsStr = QString("%1 FPS").arg(displayFps);
+
+        QFontMetricsF fm(f);
+        const qreal padX = 5.0 * sc;
+        const qreal padY = 2.0 * sc;
+        const qreal badgeW = fm.horizontalAdvance(fpsStr) + padX * 2.0;
+        const qreal badgeH = fm.height() + padY * 2.0;
+
+        // Flush directly against the bottom-left corner (margin = 0)
+        QRectF hudRect(vp.x(), vp.y() + vp.height() - badgeH, badgeW, badgeH);
+
+        p.setBrush(QColor(11, 15, 25, 220));
+        QColor borderColor = m_ecoModeActive ? Theme::ColorWarning : Theme::ColorEmerald;
+        p.setPen(QPen(borderColor, 1.0));
+        p.drawRect(hudRect);
+
+        p.setPen(m_ecoModeActive ? Theme::ColorWarning : Theme::ColorNeon);
+        p.drawText(hudRect, Qt::AlignCenter, fpsStr);
+    }
 }
 
 bool AndroidCanvas::tryConnectCompositorSocket()
@@ -7342,6 +7471,15 @@ bool AndroidCanvas::tryConnectCompositorSocket()
     hello.version = linstack::ipc::kIpcVersion;
     hello.targetWidth = static_cast<uint32_t>(m_baseWidth);
     hello.targetHeight = static_cast<uint32_t>(m_baseHeight);
+    if (!settings.contains("perf/fps")) {
+        int defaultFps = 60;
+        if (QScreen *scr = QGuiApplication::primaryScreen()) {
+            if (scr->refreshRate() >= 24.0) {
+                defaultFps = qBound(30, qRound(scr->refreshRate()), 240);
+            }
+        }
+        settings.setValue("perf/fps", defaultFps);
+    }
     hello.targetFps = static_cast<uint32_t>(qBound(15, settings.value("perf/fps", 60).toInt(), 240));
     hello.densityDpi = static_cast<uint32_t>(qMax(120, settings.value("display/dpi", 160).toInt()));
     hello.keymapperVisible = isKeymapperVisible() ? 1 : 0;
@@ -7354,6 +7492,7 @@ bool AndroidCanvas::tryConnectCompositorSocket()
 
     sendGeometryToCompositor();
     sendProfileToCompositor();
+    setFpsOverlaySettings(m_showFpsOverlay, m_fpsOverlayScale, m_fpsUpdateIntervalMs);
     return true;
 }
 
@@ -7375,7 +7514,7 @@ void AndroidCanvas::initWaylandCompositor()
     bool connected = tryConnectCompositorSocket();
 
     if (!connected) {
-        int fps = QSettings("LinStack", "LinStack").value("perf/fps", 60).toInt();
+        int fps = QSettings("LinStack", "LinStack").value("perf/fps", 0).toInt();
         if (fps <= 0) {
             fps = 60;
             if (QScreen *scr = this->screen() ? this->screen() : QGuiApplication::primaryScreen()) {
@@ -7515,6 +7654,11 @@ void AndroidCanvas::processCompositorMessages()
                 if (msg.payload.size() >= sizeof(linstack::ipc::InputStatePayload)) {
                     linstack::ipc::InputStatePayload is{};
                     std::memcpy(&is, msg.payload.data(), sizeof(is));
+                    if (m_currentAndroidFps != static_cast<int>(is.androidFps)) {
+                        m_currentAndroidFps = static_cast<int>(is.androidFps);
+                        emit androidFpsUpdated(m_currentAndroidFps);
+                        if (m_showFpsOverlay) update();
+                    }
                     m_remoteSmartCasting = (is.smartCasting != 0);
                     const bool nowLocked = (is.aimLocked != 0);
                     const QPointF anchor(is.anchorX, is.anchorY);
@@ -8349,6 +8493,10 @@ public:
     bool isAimModeActive() const { return m_aimModeActive; }
     bool isRawMouseActive() const { return !m_rawMouseFds.isEmpty() || m_wlRelPointer != nullptr; }
     void setAimMode(bool active, QPointF anchorNorm = QPointF(0.5, 0.5));
+    void setFpsOverlaySettings(bool show, int scalePercent, int intervalMs = 500);
+    void setEcoMode(bool active);
+    void setVsyncEnabled(bool enabled);
+    int currentAndroidFps() const { return m_currentAndroidFps; }
 
 signals:
     void windowEmbedded(WId winId);
@@ -8359,6 +8507,7 @@ signals:
     void aimModeChanged(bool active);
     void firstFrameRendered();
     void waylandClientConnected();
+    void androidFpsUpdated(int fps);
 
 protected:
     void initializeGL() override;
@@ -8474,6 +8623,11 @@ private:
 
     bool m_simulatedActive = true;
     bool m_hasFirstFrame = false;
+    int m_currentAndroidFps = 0;
+    bool m_showFpsOverlay = true;
+    int m_fpsOverlayScale = 100;
+    int m_fpsUpdateIntervalMs = 500;
+    bool m_ecoModeActive = false;
     QString m_activePackage;
 
     KeymapperOverlay *m_keymapperOverlay = nullptr;
@@ -15475,6 +15629,12 @@ void MainWindow::setupUi()
         }
     });
 
+    connect(m_canvas, &AndroidCanvas::androidFpsUpdated, this, [this](int fps) {
+        if (m_titleBar) {
+            m_titleBar->setFpsValue(fps, m_sideToolBar && m_sideToolBar->isEcoModeActive());
+        }
+    });
+
     connect(m_canvas, &AndroidCanvas::firstFrameRendered, this, [this]() {
         m_titleBar->setEngineStatus("Session Active", true);
         if (m_service) {
@@ -15794,12 +15954,16 @@ void MainWindow::handleFullscreenToggle()
 
 void MainWindow::handleEcoModeToggle(bool active)
 {
+    if (m_canvas) {
+        m_canvas->setEcoMode(active);
+        m_titleBar->setFpsValue(m_canvas->currentAndroidFps(), active);
+    }
     if (active) {
         m_titleBar->setEngineStatus("Eco Mode (Throttled)", false);
-        m_canvas->showToast("⚡ Eco Mode Active: Background framerate clamped to 1 FPS (cgroups v2)");
+        m_canvas->showToast("⚡ Eco Mode Active: Framerate clamped to 1 FPS");
     } else {
         m_titleBar->setEngineStatus("LinStack Ready", true);
-        m_canvas->showToast("⚡ Eco Mode Disabled: Full performance restored (60-240 FPS)");
+        m_canvas->showToast("⚡ Eco Mode Disabled: Full performance restored");
     }
 }
 
@@ -16040,6 +16204,12 @@ void MainWindow::handleSettings()
                 if (m_uinputBridge) m_uinputBridge->closeDevice();
             }
             if (m_settingsDialog->isSharedStorageEnabled()) mountShared(m_settingsDialog->sharedStoragePath(), false); else unmountShared(false);
+            if (m_canvas) {
+                m_canvas->setVsyncEnabled(m_settingsDialog->isVsyncEnabled());
+                m_canvas->setFpsOverlaySettings(m_settingsDialog->isShowFpsEnabled(), m_settingsDialog->fpsOverlayScale(), m_settingsDialog->fpsUpdateIntervalMs());
+                QSize curRes = m_settingsDialog->baseResolutionSize();
+                m_canvas->setBaseResolution(curRes.width(), curRes.height());
+            }
             // Apply selected display resolution (Native, Preset, or Custom)
             QSize targetRes = m_settingsDialog->baseResolutionSize();
             if (targetRes.width() > 0 && targetRes.height() > 0) {
@@ -18805,6 +18975,9 @@ void SettingsDialog::setupUi()
         s.setValue("perf/mode", m_comboPerfMode->currentIndex());
         s.setValue("perf/fps", m_sliderFps->value());
         s.setValue("perf/vsync", isVsyncEnabled());
+        s.setValue("perf/show_fps", isShowFpsEnabled());
+        s.setValue("perf/fps_scale", fpsOverlayScale());
+        s.setValue("perf/fps_interval_ms", fpsUpdateIntervalMs());
 
         // 2. Display
         s.setValue("display/orientation", m_radioPortrait->isChecked() ? 1 : 0);
@@ -18885,20 +19058,52 @@ QWidget *SettingsDialog::createPerformanceTab()
     auto *fpsLayout = new QVBoxLayout(fpsGroup);
     auto *fpsH = new QHBoxLayout();
 
-    int savedFps = s.value("perf/fps", 120).toInt();
+    auto detectCurrentMonitorHz = []() -> int {
+        if (QScreen *scr = QGuiApplication::primaryScreen()) {
+            if (scr->refreshRate() >= 24.0) {
+                return qBound(30, qRound(scr->refreshRate()), 240);
+            }
+        }
+        return 60;
+    };
+    int monitorHz = detectCurrentMonitorHz();
+    if (!s.contains("perf/fps")) {
+        s.setValue("perf/fps", monitorHz);
+    }
+    int savedFps = qBound(30, s.value("perf/fps", monitorHz).toInt(), 240);
     m_sliderFps = new QSlider(Qt::Horizontal, fpsGroup);
-    m_sliderFps->setRange(60, 240);
+    m_sliderFps->setRange(30, 240);
     m_sliderFps->setSingleStep(15);
     m_sliderFps->setValue(savedFps);
 
     m_lblFpsValue = new QLabel(QString("%1 FPS").arg(savedFps), fpsGroup);
     m_lblFpsValue->setStyleSheet("color: #00FF66; font-weight: 700; font-family: monospace; min-width: 70px;");
-    connect(m_sliderFps, &QSlider::valueChanged, this, [this](int val) {
+
+    m_lblFpsWarn = new QLabel(fpsGroup);
+    m_lblFpsWarn->setWordWrap(true);
+    m_lblFpsWarn->setStyleSheet("color: #F59E0B; font-size: 11px; font-weight: 600; padding-top: 2px;");
+    auto updateFpsWarning = [this, detectCurrentMonitorHz](int val) {
+        int monitorHz = detectCurrentMonitorHz();
+        if (val > monitorHz) {
+            m_lblFpsWarn->setText(
+                QString("⚠️ Notice: Your display refresh rate is %1 Hz. You will not visually see more than %1 FPS.")
+                    .arg(monitorHz)
+            );
+            m_lblFpsWarn->show();
+        } else {
+            m_lblFpsWarn->hide();
+        }
+    };
+    updateFpsWarning(savedFps);
+
+    connect(m_sliderFps, &QSlider::valueChanged, this, [this, updateFpsWarning](int val) {
         m_lblFpsValue->setText(QString("%1 FPS").arg(val));
+        updateFpsWarning(val);
     });
     fpsH->addWidget(m_sliderFps);
     fpsH->addWidget(m_lblFpsValue);
     fpsLayout->addLayout(fpsH);
+    fpsLayout->addWidget(m_lblFpsWarn);
 
     // Wayland V-Sync toggle
     m_checkVsync = new QCheckBox("Synchronize with Wayland Compositor V-Sync", fpsGroup);
@@ -18906,6 +19111,67 @@ QWidget *SettingsDialog::createPerformanceTab()
     fpsLayout->addWidget(m_checkVsync);
 
     layout->addWidget(fpsGroup);
+
+    // FPS Counter HUD Group
+    auto *hudGroup = new QGroupBox("On-Screen FPS Counter (Fullscreen Bottom-Left HUD)", tab);
+    hudGroup->setStyleSheet("QGroupBox { color: #10B981; font-weight: 700; border: 1px solid #1F2937; border-radius: 6px; margin-top: 6px; padding-top: 14px; }");
+    auto *hudLayout = new QVBoxLayout(hudGroup);
+    hudLayout->setSpacing(10);
+
+    m_checkShowFps = new QCheckBox("Show FPS counter on screen", hudGroup);
+    m_checkShowFps->setChecked(s.value("perf/show_fps", true).toBool());
+    hudLayout->addWidget(m_checkShowFps);
+
+    auto *scaleRow = new QHBoxLayout();
+    auto *lblScale = new QLabel("HUD Size:", hudGroup);
+    lblScale->setStyleSheet("color: #9CA3AF; font-size: 12px;");
+    int savedScale = qBound(70, s.value("perf/fps_scale", 100).toInt(), 180);
+    m_sliderFpsScale = new QSlider(Qt::Horizontal, hudGroup);
+    m_sliderFpsScale->setRange(70, 180);
+    m_sliderFpsScale->setSingleStep(5);
+    m_sliderFpsScale->setValue(savedScale);
+    m_sliderFpsScale->setEnabled(m_checkShowFps->isChecked());
+
+    m_lblFpsScaleVal = new QLabel(QString("%1%").arg(savedScale), hudGroup);
+    m_lblFpsScaleVal->setStyleSheet("color: #00FF66; font-weight: 700; font-family: monospace; min-width: 50px;");
+    connect(m_sliderFpsScale, &QSlider::valueChanged, this, [this](int val) {
+        m_lblFpsScaleVal->setText(QString("%1%").arg(val));
+    });
+    connect(m_checkShowFps, &QCheckBox::toggled, m_sliderFpsScale, &QSlider::setEnabled);
+
+    scaleRow->addWidget(lblScale);
+    scaleRow->addWidget(m_sliderFpsScale);
+    scaleRow->addWidget(m_lblFpsScaleVal);
+    hudLayout->addLayout(scaleRow);
+
+    auto *intervalRow = new QHBoxLayout();
+    auto *lblInterval = new QLabel("Update Rate:", hudGroup);
+    lblInterval->setStyleSheet("color: #9CA3AF; font-size: 12px;");
+    int savedInterval = qBound(250, s.value("perf/fps_interval_ms", 500).toInt(), 2000);
+    m_sliderFpsInterval = new QSlider(Qt::Horizontal, hudGroup);
+    m_sliderFpsInterval->setRange(250, 2000);
+    m_sliderFpsInterval->setSingleStep(50);
+    m_sliderFpsInterval->setPageStep(250);
+    m_sliderFpsInterval->setValue(savedInterval);
+
+    auto formatInterval = [](int ms) -> QString {
+        if (ms >= 1000) {
+            return QString("%1 s").arg(ms / 1000.0, 0, 'f', (ms % 1000 == 0) ? 0 : 2);
+        }
+        return QString("%1 ms").arg(ms);
+    };
+    m_lblFpsIntervalVal = new QLabel(formatInterval(savedInterval), hudGroup);
+    m_lblFpsIntervalVal->setStyleSheet("color: #00FF66; font-weight: 700; font-family: monospace; min-width: 55px;");
+    connect(m_sliderFpsInterval, &QSlider::valueChanged, this, [this, formatInterval](int val) {
+        m_lblFpsIntervalVal->setText(formatInterval(val));
+    });
+
+    intervalRow->addWidget(lblInterval);
+    intervalRow->addWidget(m_sliderFpsInterval);
+    intervalRow->addWidget(m_lblFpsIntervalVal);
+    hudLayout->addLayout(intervalRow);
+
+    layout->addWidget(hudGroup);
     layout->addStretch(1);
     return tab;
 }
@@ -19492,6 +19758,21 @@ int SettingsDialog::targetFps() const
     return m_sliderFps ? m_sliderFps->value() : 120;
 }
 
+bool SettingsDialog::isShowFpsEnabled() const
+{
+    return m_checkShowFps ? m_checkShowFps->isChecked() : true;
+}
+
+int SettingsDialog::fpsOverlayScale() const
+{
+    return m_sliderFpsScale ? m_sliderFpsScale->value() : 100;
+}
+
+int SettingsDialog::fpsUpdateIntervalMs() const
+{
+    return m_sliderFpsInterval ? m_sliderFpsInterval->value() : 500;
+}
+
 QString SettingsDialog::resolution() const
 {
     return m_comboResolution ? m_comboResolution->currentText() : QString("1920 x 1080 (FHD - Recommended)");
@@ -19642,6 +19923,9 @@ public:
     explicit SettingsDialog(QWidget *parent = nullptr);
 
     int     targetFps()          const;
+    bool    isShowFpsEnabled()   const;
+    int     fpsOverlayScale()    const;
+    int     fpsUpdateIntervalMs() const;
     QString resolution()         const;
     QSize   baseResolutionSize() const; // Parsed QSize from the resolution combo
     int     dpi()                const;
@@ -19683,7 +19967,13 @@ private:
     QComboBox *m_comboPerfMode = nullptr;
     QSlider   *m_sliderFps     = nullptr;
     QLabel    *m_lblFpsValue   = nullptr;
+    QLabel    *m_lblFpsWarn    = nullptr;
     QCheckBox *m_checkVsync     = nullptr;
+    QCheckBox *m_checkShowFps   = nullptr;
+    QSlider   *m_sliderFpsScale = nullptr;
+    QLabel    *m_lblFpsScaleVal = nullptr;
+    QSlider   *m_sliderFpsInterval = nullptr;
+    QLabel    *m_lblFpsIntervalVal = nullptr;
 
     // 2. Display
     QRadioButton *m_radioLandscape  = nullptr;
@@ -21064,6 +21354,18 @@ void TitleBar::setupUi()
     );
     layout->addWidget(m_statusText);
 
+    m_fpsBadge = new QLabel("-- FPS", this);
+    m_fpsBadge->setStyleSheet(
+        "background-color: rgba(16, 185, 129, 0.12);"
+        "color: #00FF66;"
+        "border: 1px solid rgba(16, 185, 129, 0.35);"
+        "border-radius: 4px;"
+        "padding: 1px 6px;"
+        "font-size: 10px;"
+        "font-weight: 700;"
+        "font-family: monospace;"
+    );
+    layout->addWidget(m_fpsBadge);
 
     layout->addStretch(1);
 
@@ -21149,6 +21451,18 @@ void TitleBar::setEngineStatus(const QString &text, bool active)
         m_statusDot->setStyleSheet("background-color: #00FF66; border-radius: 4px;");
     } else {
         m_statusDot->setStyleSheet("background-color: #F59E0B; border-radius: 4px;");
+    }
+}
+
+void TitleBar::setFpsValue(int fps, bool ecoMode)
+{
+    if (!m_fpsBadge) return;
+    if (ecoMode) {
+        m_fpsBadge->setText("1 FPS (ECO)");
+        m_fpsBadge->setStyleSheet("background-color: rgba(245, 158, 11, 0.15); color: #F59E0B; border: 1px solid rgba(245, 158, 11, 0.4); border-radius: 4px; padding: 1px 6px; font-size: 10px; font-weight: 700; font-family: monospace;");
+    } else {
+        m_fpsBadge->setText(QString("%1 FPS").arg(fps));
+        m_fpsBadge->setStyleSheet("background-color: rgba(16, 185, 129, 0.12); color: #00FF66; border: 1px solid rgba(16, 185, 129, 0.35); border-radius: 4px; padding: 1px 6px; font-size: 10px; font-weight: 700; font-family: monospace;");
     }
 }
 
@@ -21280,6 +21594,7 @@ public:
 
     void setMaximizedState(bool maximized);
     void setEngineStatus(const QString &text, bool active = true);
+    void setFpsValue(int fps, bool ecoMode = false);
     QWidget *editorSlot() const { return m_editorSlot; }
 
 signals:
@@ -21309,6 +21624,7 @@ private:
     QLabel *m_versionBadge = nullptr;
     QLabel *m_statusDot = nullptr;
     QLabel *m_statusText = nullptr;
+    QLabel *m_fpsBadge = nullptr;
     QWidget *m_editorSlot = nullptr;
 
     QPushButton *m_helpBtn = nullptr;

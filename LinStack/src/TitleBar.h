@@ -26,6 +26,7 @@ public:
 
     void setMaximizedState(bool maximized);
     void setEngineStatus(const QString &text, bool active = true);
+    void setFpsValue(int fps, bool ecoMode = false);
     QWidget *editorSlot() const { return m_editorSlot; }
 
 signals:
@@ -55,6 +56,7 @@ private:
     QLabel *m_versionBadge = nullptr;
     QLabel *m_statusDot = nullptr;
     QLabel *m_statusText = nullptr;
+    QLabel *m_fpsBadge = nullptr;
     QWidget *m_editorSlot = nullptr;
 
     QPushButton *m_helpBtn = nullptr;

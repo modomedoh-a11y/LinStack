@@ -98,6 +98,10 @@ public:
     bool isAimModeActive() const { return m_aimModeActive; }
     bool isRawMouseActive() const { return !m_rawMouseFds.isEmpty() || m_wlRelPointer != nullptr; }
     void setAimMode(bool active, QPointF anchorNorm = QPointF(0.5, 0.5));
+    void setFpsOverlaySettings(bool show, int scalePercent, int intervalMs = 500);
+    void setEcoMode(bool active);
+    void setVsyncEnabled(bool enabled);
+    int currentAndroidFps() const { return m_currentAndroidFps; }
 
 signals:
     void windowEmbedded(WId winId);
@@ -108,6 +112,7 @@ signals:
     void aimModeChanged(bool active);
     void firstFrameRendered();
     void waylandClientConnected();
+    void androidFpsUpdated(int fps);
 
 protected:
     void initializeGL() override;
@@ -223,6 +228,11 @@ private:
 
     bool m_simulatedActive = true;
     bool m_hasFirstFrame = false;
+    int m_currentAndroidFps = 0;
+    bool m_showFpsOverlay = true;
+    int m_fpsOverlayScale = 100;
+    int m_fpsUpdateIntervalMs = 500;
+    bool m_ecoModeActive = false;
     QString m_activePackage;
 
     KeymapperOverlay *m_keymapperOverlay = nullptr;

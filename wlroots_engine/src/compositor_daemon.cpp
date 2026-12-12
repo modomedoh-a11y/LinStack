@@ -88,7 +88,7 @@ public:
           m_width(std::max(1, width)),
           m_height(std::max(1, height)),
           m_requestedFps(std::clamp(fps, 15, 240)),
-          m_effectiveFps(std::clamp(fps, 15, 75)) {
+          m_effectiveFps(std::clamp(fps, 15, 240)) {
         m_minFrameIntervalUs = 1000000LL / std::max(1, m_effectiveFps);
         m_viewport = ViewportRect{0, 0, m_width, m_height};
     }
@@ -321,6 +321,7 @@ private:
         InputStatePayload st{};
         st.aimLocked = locked ? 1 : 0;
         st.smartCasting = smartCast ? 1 : 0;
+        st.androidFps = m_currentAndroidFps;
         st.anchorX = anchorX;
         st.anchorY = anchorY;
         if (!sendIpcPacket(m_clientFd, MsgType::InputState, &st, sizeof(st))) {
@@ -449,6 +450,7 @@ private:
         }
 
         if (exported) {
+            m_androidFrameCount++;
             m_clientCreditAvailable = false;
             m_pendingCommit = false;
             m_lastExportUs = nowUs;
@@ -609,7 +611,8 @@ private:
 
                         if (hello.targetFps >= 15) {
                             m_requestedFps = std::clamp<int>(hello.targetFps, 15, 240);
-                            m_effectiveFps = std::clamp<int>(hello.targetFps, 15, 75);
+                            int maxAllowed = m_clientForceShm ? 75 : 240;
+                            m_effectiveFps = m_ecoMode ? 1 : std::min(m_requestedFps, maxAllowed);
                             m_minFrameIntervalUs = 1000000LL / std::max(1, m_effectiveFps);
                         }
                         if (hello.densityDpi >= 120 && m_inputMapper) {
@@ -663,6 +666,8 @@ private:
                                 std::cerr << "[linstack-compositor] Client reported DMA-BUF import failure; switching to memfd SHM fallback." << std::endl;
                             }
                             m_clientForceShm = true;
+                            m_effectiveFps = m_ecoMode ? 1 : std::min(m_requestedFps, 75);
+                            m_minFrameIntervalUs = 1000000LL / std::max(1, m_effectiveFps);
                             m_pendingCommit = true;
                             m_lastExportUs = 0;
                         }
@@ -688,7 +693,8 @@ private:
                         std::memcpy(&r, msg.payload.data(), sizeof(r));
                         if (r.fps >= 15) {
                             m_requestedFps = std::clamp(r.fps, 15, 240);
-                            m_effectiveFps = std::clamp(r.fps, 15, 75);
+                            int maxAllowed = m_clientForceShm ? 75 : 240;
+                            m_effectiveFps = m_ecoMode ? 1 : std::min(m_requestedFps, maxAllowed);
                             m_minFrameIntervalUs = 1000000LL / std::max(1, m_effectiveFps);
                         }
                         if (r.baseWidth > 0 && r.baseHeight > 0 && m_compositor) {
@@ -778,6 +784,26 @@ private:
                     handleProfilePacket(msg.payload);
                     break;
                 }
+                case MsgType::SetFpsInterval: {
+                    if (msg.payload.size() >= sizeof(FpsIntervalPayload)) {
+                        FpsIntervalPayload fp{};
+                        std::memcpy(&fp, msg.payload.data(), sizeof(fp));
+                        uint32_t clampedMs = std::clamp<uint32_t>(fp.intervalMs, 250u, 2000u);
+                        m_fpsCalcIntervalUs = static_cast<int64_t>(clampedMs) * 1000LL;
+                    }
+                    break;
+                }
+                case MsgType::SetEcoMode: {
+                    if (msg.payload.size() >= sizeof(EcoModePayload)) {
+                        EcoModePayload ep{};
+                        std::memcpy(&ep, msg.payload.data(), sizeof(ep));
+                        m_ecoMode = (ep.active != 0);
+                        int maxAllowed = m_clientForceShm ? 75 : 240;
+                        m_effectiveFps = m_ecoMode ? 1 : std::min(m_requestedFps, maxAllowed);
+                        m_minFrameIntervalUs = 1000000LL / std::max(1, m_effectiveFps);
+                    }
+                    break;
+                }
                 case MsgType::Shutdown: {
                     std::cout << "[linstack-compositor] Received clean shutdown command." << std::endl;
                     g_running.store(false, std::memory_order_relaxed);
@@ -861,8 +887,17 @@ private:
                 break;
             }
 
-            // InputMapper periodic tick (10ms while client connected)
+            // InputMapper periodic tick & Android FPS calculation
             const int64_t nowUs = nowMonotonicUs();
+            if (m_lastFpsCalcUs == 0) {
+                m_lastFpsCalcUs = nowUs;
+            } else if ((nowUs - m_lastFpsCalcUs) >= m_fpsCalcIntervalUs) {
+                const double elapsedSec = static_cast<double>(nowUs - m_lastFpsCalcUs) / 1000000.0;
+                m_currentAndroidFps = static_cast<uint16_t>(std::lround(m_androidFrameCount / elapsedSec));
+                m_androidFrameCount = 0;
+                m_lastFpsCalcUs = nowUs;
+                sendInputStateIfChanged(true);
+            }
             if (m_clientFd >= 0 && (nowUs - lastTickUs) >= 10000) {
                 lastTickUs = nowUs;
                 struct wlr_surface *renderSurf = m_compositor->getRenderableSurface();
@@ -933,6 +968,11 @@ private:
     size_t m_shmSize[2] = {0, 0};
     int m_shmSlot = 0;
 
+    bool m_ecoMode = false;
+    uint32_t m_androidFrameCount = 0;
+    uint16_t m_currentAndroidFps = 0;
+    int64_t m_lastFpsCalcUs = 0;
+    int64_t m_fpsCalcIntervalUs = 500000;
     bool m_lastSentAimLocked = false;
     bool m_lastSentSmartCasting = false;
     float m_lastSentAnchorX = 0.5f;
