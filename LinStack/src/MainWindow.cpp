@@ -510,8 +510,9 @@ void MainWindow::setupUi()
     });
 
     connect(m_service, &LinstackService::waylandCompositorRestartRequested, this, [this]() {
-        LOG_WARN("MainWindow", "Service requested Wayland compositor restart -> reinitializing Wayland socket...");
+        LOG_WARN("MainWindow", "Service requested Wayland compositor restart -> recycling compositor daemon...");
         if (m_canvas) {
+            m_canvas->terminateCompositorDaemon();
             m_canvas->initWaylandCompositor();
         }
     });
@@ -567,6 +568,7 @@ void MainWindow::setupUi()
         QTimer::singleShot(250, this, &MainWindow::promptFirstTimeInitialization);
     } else if (m_canvas && m_canvas->isReconnectedToActiveSession()) {
         if (m_service) {
+            m_service->setHasFirstFrame(true);
             m_service->markReconnectedSession();
         }
         m_titleBar->setEngineStatus("Session Active", true);
@@ -579,7 +581,20 @@ void MainWindow::setupUi()
             LOG_INFO("Core", "Initiating background diagnostic check...");
             m_healer->startDiagnosticsAsync(true, this);
         });
+    } else if (m_canvas && m_service && m_service->isSessionRunning()) {
+        LOG_INFO("Core", "Session is running with no active surface -> waking UI via show-full-ui...");
+        m_service->markReconnectedSession();
+        m_service->launchFullUi();
+        QTimer::singleShot(3500, this, [this]() {
+            LOG_INFO("Core", "Initiating background diagnostic check...");
+            m_healer->startDiagnosticsAsync(true, this);
+        });
     } else {
+        if (m_canvas && m_service) {
+            LOG_INFO("Core", "Session is stopped with no active surface -> recycling compositor daemon before start...");
+            m_canvas->terminateCompositorDaemon();
+            m_canvas->initWaylandCompositor();
+        }
         // Start Android container session immediately if already initialized
         if (m_service && m_service->sessionState() == LinstackService::SessionState::Idle) {
             m_service->startSession();

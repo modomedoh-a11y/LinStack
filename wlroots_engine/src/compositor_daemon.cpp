@@ -583,6 +583,7 @@ private:
                     sc.centerX = sn.relX;
                     sc.centerY = sn.relY;
                     sc.castRadius = sn.castRadius;
+                    sc.sensitivity = (sn.sensitivityX > 0.01f) ? sn.sensitivityX : 1.5f;
                     m_inputMapper->addSmartCastNode(sc);
                     break;
                 }

@@ -114,6 +114,7 @@ struct SmartCastConfig {
     float centerX = 0.75f;
     float centerY = 0.75f;
     float castRadius = 160.0f;
+    float sensitivity = 1.5f;
 };
 
 class InputMapper {

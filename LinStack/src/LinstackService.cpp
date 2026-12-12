@@ -379,13 +379,26 @@ void LinstackService::markReconnectedSession()
 {
     m_isStopping = false;
     m_wasAlreadyRunning = true;
-    m_hasFirstFrame = true;
     if (m_sessionPollTimer) m_sessionPollTimer->stop();
     if (m_uiRetryTimer) m_uiRetryTimer->stop();
     if (m_bootWatchdogTimer) m_bootWatchdogTimer->stop();
     setContainerState(ContainerState::Running);
     setSessionState(SessionState::Active);
     LOG_INFO("Session", "Attached to already-running Android session via linstack-compositor.");
+
+    // Verify within 8 seconds that session is genuinely running and rendering frames; otherwise restart it
+    QTimer::singleShot(8000, this, [this]() {
+        if (m_isStopping) return;
+        if (!isSessionRunning() || !m_hasFirstFrame) {
+            LOG_WARN("Session", "Reconnected session failed to verify active display -> stopping and restarting session...");
+            emit logMessage("Session", "Session unresponsive after reconnect. Restarting Android session...");
+            m_wasAlreadyRunning = false;
+            m_hasFirstFrame = false;
+            stopSession();
+            emit waylandCompositorRestartRequested();
+            QTimer::singleShot(1200, this, &LinstackService::startSession);
+        }
+    });
 
     // If the container auto-froze in background while the UI was closed, unfreeze asynchronously.
     QProcess *chk = new QProcess(this);
@@ -617,10 +630,15 @@ void LinstackService::checkSessionStartupStatus()
     if (isSessionRunning()) {
         if (m_sessionPollTimer) m_sessionPollTimer->stop();
         setSessionState(SessionState::Active);
-        // Resolution already written to container config before boot
         emit logMessage("Session", "LinStack session is confirmed RUNNING. Launching UI...");
         LOG_INFO("Session", "LinStack session is confirmed RUNNING. Launching UI...");
         launchFullUi();
+    } else if (m_sessionPollCount == 15 && !m_isStopping) {
+        LOG_WARN("Session", "Session did not reach RUNNING state after 15s (possible stale session) -> resetting session...");
+        if (m_sessionPollTimer) m_sessionPollTimer->stop();
+        stopSession();
+        emit waylandCompositorRestartRequested();
+        QTimer::singleShot(1200, this, &LinstackService::startSession);
     }
 }
 

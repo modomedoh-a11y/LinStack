@@ -677,6 +677,8 @@ void KeymapperOverlay::setupNodeCatalogPanel()
         sc.relX            = 0.75; sc.relY = 0.75;
         sc.radius          = 28.0;
         sc.castRadius      = 160.0;
+        sc.sensitivity     = 1.5;
+        sc.sensitivityX    = 1.5;
         addNode(sc);
     });
     panelLayout->addWidget(m_btnAddSmartCast);
@@ -805,7 +807,7 @@ void KeymapperOverlay::updateNodeSettingsPanel()
         rowX->addWidget(new QLabel("Sensitivity X:", m_nodeSettingsPanel));
         auto *spinX = new QDoubleSpinBox(m_nodeSettingsPanel);
         spinX->setRange(0.1, 20.0);
-        spinX->setSingleStep(1.0);
+        spinX->setSingleStep(0.01);
         spinX->setValue(node.sensitivityX);
         connect(spinX, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this](double val) {
             if (m_selectedNodeIndex >= 0 && m_selectedNodeIndex < m_nodes.size()) {
@@ -820,7 +822,7 @@ void KeymapperOverlay::updateNodeSettingsPanel()
         rowY->addWidget(new QLabel("Sensitivity Y:", m_nodeSettingsPanel));
         auto *spinY = new QDoubleSpinBox(m_nodeSettingsPanel);
         spinY->setRange(0.1, 20.0);
-        spinY->setSingleStep(1.0);
+        spinY->setSingleStep(0.01);
         spinY->setValue(node.sensitivityY);
         connect(spinY, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this](double val) {
             if (m_selectedNodeIndex >= 0 && m_selectedNodeIndex < m_nodes.size()) {
@@ -1025,6 +1027,22 @@ void KeymapperOverlay::updateNodeSettingsPanel()
 
     } else if (node.type == KeyNodeType::SmartCast) {
         m_settingsTitle->setText("⚡ Smart Cast Settings");
+
+        auto *rowSens = new QHBoxLayout();
+        rowSens->addWidget(new QLabel("Sensitivity:", m_nodeSettingsPanel));
+        auto *spinSens = new QDoubleSpinBox(m_nodeSettingsPanel);
+        spinSens->setRange(0.10, 10.00);
+        spinSens->setSingleStep(0.01);
+        spinSens->setValue(node.sensitivity > 0.01 ? node.sensitivity : 1.5);
+        connect(spinSens, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this](double val) {
+            if (m_selectedNodeIndex >= 0 && m_selectedNodeIndex < m_nodes.size()) {
+                m_nodes[m_selectedNodeIndex].sensitivity = val;
+                m_nodes[m_selectedNodeIndex].sensitivityX = val;
+                syncTranslatorNodes();
+            }
+        });
+        rowSens->addWidget(spinSens);
+        m_settingsBody->addLayout(rowSens);
 
         auto *rowCast = new QHBoxLayout();
         rowCast->addWidget(new QLabel("Cast Range:", m_nodeSettingsPanel));
@@ -1370,6 +1388,7 @@ void KeymapperOverlay::syncTranslatorNodes()
                 sc.centerX = static_cast<float>(node.relX);
                 sc.centerY = static_cast<float>(node.relY);
                 sc.castRadius = static_cast<float>(node.castRadius);
+                sc.sensitivity = static_cast<float>(node.sensitivity > 0.01 ? node.sensitivity : 1.5);
                 m_inputMapper->addSmartCastNode(sc);
             }
         }
@@ -1517,6 +1536,7 @@ bool KeymapperOverlay::saveProfileByName(const QString &profileName)
             case KeyNodeType::SmartCast:
                 c["type"]             = "smart_cast";
                 c["cast_radius"]      = node.castRadius;
+                c["sensitivity"]      = node.sensitivity;
                 c["enable_tap_delay"] = node.enableTapDelay;
                 c["tap_delay_ms"]     = node.tapDelayMs;
                 break;
@@ -1614,6 +1634,8 @@ bool KeymapperOverlay::loadProfileByName(const QString &profileName)
         } else if (typeStr == "smart_cast") {
             node.type           = KeyNodeType::SmartCast;
             node.castRadius     = c["cast_radius"].toDouble(160.0);
+            node.sensitivity    = c["sensitivity"].toDouble(1.5);
+            node.sensitivityX   = node.sensitivity;
             node.enableTapDelay = c["enable_tap_delay"].toBool(false);
             node.tapDelayMs     = c["tap_delay_ms"].toInt(120);
         } else if (typeStr == "macro") {

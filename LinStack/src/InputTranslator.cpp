@@ -399,8 +399,8 @@ bool InputTranslator::handleMouseMove(int deltaX, int deltaY, const QPoint &glob
         qreal my = 0.0;
 
         if (m_aimLockActive && (deltaX != 0 || deltaY != 0)) {
-            m_smartCastAccumX += deltaX * 1.5;
-            m_smartCastAccumY += deltaY * 1.5;
+            m_smartCastAccumX += deltaX * m_activeSmartCastNode.sensitivity;
+            m_smartCastAccumY += deltaY * m_activeSmartCastNode.sensitivity;
             mx = m_smartCastAccumX;
             my = m_smartCastAccumY;
         } else {

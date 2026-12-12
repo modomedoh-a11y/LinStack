@@ -891,8 +891,8 @@ bool InputMapper::handleMouseMove(int winX, int winY, float deltaX, float deltaY
 
             float mx = 0.0f, my = 0.0f;
             if (m_aimLockActive && (deltaX != 0 || deltaY != 0)) {
-                asc.accumX += deltaX * 1.5f;
-                asc.accumY += deltaY * 1.5f;
+                asc.accumX += deltaX * asc.cfg.sensitivity;
+                asc.accumY += deltaY * asc.cfg.sensitivity;
                 mx = asc.accumX;
                 my = asc.accumY;
             } else {
