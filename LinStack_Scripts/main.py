@@ -22,8 +22,6 @@ import tools.helper as helper
 from tools import container
 from tools import images
 
-import argparse
-
 from tools.logger import Logger
 
 
@@ -33,7 +31,6 @@ def get_certified(args):
 
 def mount(partition, copy_dir):
     img = os.path.join(images.get_image_dir(), partition+".img")
-    mount_point = ""
     if partition == "system":
         mount_point = os.path.join(copy_dir)
     else:
@@ -51,7 +48,6 @@ def resize(partition):
 
 
 def umount(partition, copy_dir):
-    mount_point = ""
     if partition == "system":
         mount_point = os.path.join(copy_dir)
     else:
@@ -70,7 +66,7 @@ def install_app(args):
         if arch == "x86_64":
             install_list.append(Ndk(args.android_version))
         else:
-            Logger.warn("libndk is not supported on your CPU")
+            Logger.warning("libndk is not supported on your CPU")
     if "libhoudini" in app and "ndk" not in app:
         arch = helper.host()[0]
         if arch == "x86_64":
@@ -90,8 +86,8 @@ def install_app(args):
     if "fdroidpriv" in app:
         install_list.append(FDroidPriv(args.android_version))
 
+    copy_dir = "/tmp/linstack"
     if not container.use_overlayfs():
-        copy_dir = "/tmp/waydroid"
         container.stop()
 
         resize_system, resize_vendor = False, False
@@ -143,11 +139,13 @@ def remove_app(args):
     if "nodataperm" in app:
         remove_list.append(Nodataperm(args.android_version))
     if "hidestatusbar" in app:
-        remove_list.append(HideStatusBar())
+        remove_list.append(HideStatusBar(args.android_version))
 
+    copy_dir = "/tmp/linstack"
     if not container.use_overlayfs():
-        copy_dir = "/tmp/waydroid"
         container.stop()
+        mount("system", copy_dir)
+        mount("vendor", copy_dir)
 
     for item in remove_list:
         item.uninstall()
@@ -166,12 +164,12 @@ def hack_option(args):
     hack_list: List[General] = []
     options = args.option_name
     if "nodataperm" in options:
-        hack_list.append(Nodataperm())
+        hack_list.append(Nodataperm(args.android_version))
     if "hidestatusbar" in options:
-        hack_list.append(HideStatusBar())
+        hack_list.append(HideStatusBar(args.android_version))
 
+    copy_dir = "/tmp/linstack"
     if not container.use_overlayfs():
-        copy_dir = "/tmp/waydroid"
         container.stop()
 
         resize_system, resize_vendor = False, False
@@ -229,9 +227,9 @@ def interact():
     if not action:
         exit()
 
-    install_choices = ["gapps", "microg", "libndk", "libhoudini", "magisk", "smartdock", "fdroidpriv", "widevine",]
+    install_choices = ["gapps", "microg", "libndk", "libhoudini", "magisk", "smartdock", "fdroidpriv", "widevine"]
     hack_choices = []
-    if android_version=="11":
+    if android_version == "11":
         hack_choices.extend(["nodataperm", "hidestatusbar"])
 
     if action == "Install":
@@ -251,6 +249,8 @@ def interact():
                 default="Standard",
             ).execute()
             args.microg_variant = microg_variant
+        else:
+            args.microg_variant = "Standard"
         args.app = apps
         install_app(args)
     elif action == "Remove":
@@ -262,7 +262,7 @@ def interact():
             choices=[*install_choices, *hack_choices]
         ).execute()
         args.app = apps
-        args.microg_variant="Standard"
+        args.microg_variant = "Standard"
         remove_app(args)
     elif action == "Hack":
         apps = inquirer.checkbox(
@@ -280,47 +280,54 @@ def interact():
 
 def main():
     parser = argparse.ArgumentParser(description='''
-    Does stuff like installing Gapps, installing Magisk, installing NDK Translation and getting Android ID for device registration.
-    Use -h  flag for help!''')
+    LinStack Scripts — installs GApps, Magisk, ARM translation (libndk/libhoudini), Widevine, SmartDock, F-Droid Privileged Extension, and retrieves Android ID for Play Store certification.''')
 
-    subparsers = parser.add_subparsers(title="coomand", dest='command')
+    subparsers = parser.add_subparsers(title="command", dest='command')
     parser.add_argument('-a', '--android-version',
                         dest='android_version',
                         help='Specify the Android version',
                         default="13",
                         choices=["11", "13"])
 
+    sub_android_parent = argparse.ArgumentParser(add_help=False)
+    sub_android_parent.add_argument('-a', '--android-version',
+                                    dest='android_version',
+                                    help='Specify the Android version',
+                                    default=argparse.SUPPRESS,
+                                    choices=["11", "13"])
+
     # android command
     certified = subparsers.add_parser(
-        'certified', help='Get device ID to obtain Play Store certification')
+        'certified', parents=[sub_android_parent],
+        help='Get device ID to obtain Play Store certification')
     certified.set_defaults(func=get_certified)
 
     install_choices = ["gapps", "microg", "libndk", "libhoudini",
-                       "magisk", "mitm", "smartdock", "widevine"]
+                       "magisk", "mitm", "smartdock", "widevine", "fdroidpriv"]
     hack_choices = ["nodataperm", "hidestatusbar"]
-    micrg_variants = ["Standard", "NoGoolag", "UNLP", "Minimal", "MinimalIAP"]
-    remove_choices = install_choices
+    remove_choices = [*install_choices, *hack_choices]
 
     arg_template = {
         "dest": "app",
         "type": str,
         "nargs": '+',
-        # "metavar":"",
     }
 
     install_help = """
 gapps: Install Open GApps (Android 11) or MindTheGapps (Android 13)
-microg: Add microG, Aurora Store and Aurora Droid to WayDriod
+microg: Add microG, Aurora Store and Aurora Droid to LinStack
 libndk: Add libndk arm translation, better for AMD CPUs
 libhoudini: Add libhoudini arm translation, better for Intel CPUs
-magisk: Install Magisk Delta to WayDroid
+magisk: Install Magisk Delta to LinStack
 mitm -c CA_CERT_FILE: Install root CA cert into system trust store
 smartdock: A desktop mode launcher for Android
 widevine: Add support for widevine DRM L3
+fdroidpriv: Install F-Droid & Privileged Extension
     """
     # install and its aliases
     install_parser = subparsers.add_parser(
-        'install', formatter_class=argparse.RawTextHelpFormatter, help='Install an app')
+        'install', parents=[sub_android_parent],
+        formatter_class=argparse.RawTextHelpFormatter, help='Install an app')
     install_parser.add_argument(
         **arg_template, choices=install_choices, help=install_help)
     install_parser.add_argument('-c', '--ca-cert',
@@ -331,13 +338,16 @@ widevine: Add support for widevine DRM L3
 
     # remove and its aliases
     remove_parser = subparsers.add_parser(
-        'remove', aliases=["uninstall"], help='Remove an app')
+        'remove', aliases=["uninstall"], parents=[sub_android_parent],
+        help='Remove an app or hack')
     remove_parser.add_argument(
-        **arg_template, choices=[*remove_choices, * hack_choices], help='Name of app to remove')
+        **arg_template, choices=remove_choices, help='Name of app or hack to remove')
     remove_parser.set_defaults(func=remove_app)
 
     # hack and its aliases
-    hack_parser = subparsers.add_parser('hack', help='Hack the system')
+    hack_parser = subparsers.add_parser(
+        'hack', parents=[sub_android_parent],
+        help='Hack the system')
     hack_parser.add_argument(
         'option_name', nargs="+", choices=hack_choices, help='Name of hack option')
     hack_parser.set_defaults(func=hack_option)
@@ -345,7 +355,6 @@ widevine: Add support for widevine DRM L3
     args = parser.parse_args()
     args.microg_variant = "Standard"
     if hasattr(args, 'func'):
-        args_dict = vars(args)
         helper.check_root()
         args.func(args)
     else:

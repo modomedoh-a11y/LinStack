@@ -20,6 +20,94 @@
 #include <QThread>
 #include <QCoreApplication>
 #include <QSettings>
+#include <QFile>
+#include <QTextStream>
+
+namespace {
+
+QString readPropFromBuildProp(const QString &filePath, const QStringList &keys)
+{
+    QFile f(filePath);
+    if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        return QString();
+    }
+    QTextStream in(&f);
+    while (!in.atEnd()) {
+        QString line = in.readLine().trimmed();
+        if (line.isEmpty() || line.startsWith('#')) continue;
+        int eqIdx = line.indexOf('=');
+        if (eqIdx <= 0) continue;
+        QString k = line.left(eqIdx).trimmed();
+        QString v = line.mid(eqIdx + 1).trimmed();
+        if (keys.contains(k) && !v.isEmpty()) {
+            return v;
+        }
+    }
+    return QString();
+}
+
+QMap<QString, QString> readLinstackCfgSection(const QString &targetSection)
+{
+    QMap<QString, QString> result;
+    const QString cfgPath = qEnvironmentVariable("LINSTACK_CONFIG", "/var/lib/linstack/linstack.cfg");
+    QFile f(cfgPath);
+    if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        return result;
+    }
+    QTextStream in(&f);
+    QString currentSection;
+    while (!in.atEnd()) {
+        QString line = in.readLine().trimmed();
+        if (line.isEmpty() || line.startsWith('#') || line.startsWith(';')) continue;
+        if (line.startsWith('[') && line.endsWith(']')) {
+            currentSection = line.mid(1, line.length() - 2).trimmed();
+            continue;
+        }
+        if (currentSection == targetSection) {
+            int eqIdx = line.indexOf('=');
+            if (eqIdx > 0) {
+                QString k = line.left(eqIdx).trimmed();
+                QString v = line.mid(eqIdx + 1).trimmed();
+                result.insert(k, v);
+            }
+        }
+    }
+    return result;
+}
+
+int sdkFromReleaseString(const QString &rel)
+{
+    int major = rel.section('.', 0, 0).toInt();
+    switch (major) {
+        case 11: return 30;
+        case 12: return 31;
+        case 13: return 33;
+        case 14: return 34;
+        case 15: return 35;
+        case 16: return 36;
+        case 17: return 37;
+        default: return 0;
+    }
+}
+
+QString releaseStringFromSdk(int sdk)
+{
+    switch (sdk) {
+        case 30: return "11";
+        case 31:
+        case 32: return "12";
+        case 33: return "13";
+        case 34: return "14";
+        case 35: return "15";
+        case 36: return "16";
+        case 37: return "17";
+        default:
+            if (sdk > 33) return QString::number(sdk - 20);
+            return QString();
+    }
+}
+
+} // namespace
 
 LinstackService::LinstackService(QObject *parent)
     : QObject(parent)
@@ -237,6 +325,12 @@ void LinstackService::setSessionState(SessionState state)
     if (m_sessionState != state) {
         m_sessionState = state;
         emit sessionStateChanged(m_sessionState);
+        if (m_sessionState == SessionState::Active) {
+            QTimer::singleShot(1500, this, [this]() {
+                detectAndroidSdk();
+                detectAndroidVersion();
+            });
+        }
     }
 }
 
@@ -456,6 +550,13 @@ void LinstackService::startSession()
     if (m_sessionState == SessionState::Starting || m_sessionState == SessionState::Active) {
         emit logMessage("Session", "LinStack session is already starting or active.");
         return;
+    }
+
+    if (m_statusPollTimer && !m_statusPollTimer->isActive()) {
+        m_statusPollTimer->start();
+    }
+    if (m_adbBridgeEnabled && m_adbPollTimer && !m_adbPollTimer->isActive()) {
+        m_adbPollTimer->start();
     }
 
     if (m_hasFirstFrame) {
@@ -886,6 +987,207 @@ bool LinstackService::isScriptsInstalled() const
     return QFileInfo::exists(m_scriptsPath + "/main.py");
 }
 
+bool LinstackService::isScriptsVenvReady() const
+{
+    return isScriptsInstalled() && QFileInfo::exists(m_scriptsPath + "/venv/bin/python3");
+}
+
+int LinstackService::detectAndroidSdk() const
+{
+    // 1. Check mounted rootfs build.prop
+    const QStringList buildProps = {
+        "/var/lib/linstack/rootfs/system/build.prop",
+        "/var/lib/linstack/rootfs/system/system/build.prop"
+    };
+    for (const QString &bp : buildProps) {
+        if (QFileInfo::exists(bp)) {
+            QString sdkStr = readPropFromBuildProp(bp, {"ro.build.version.sdk", "ro.system.build.version.sdk"});
+            bool ok = false;
+            int sdk = sdkStr.toInt(&ok);
+            if (ok && sdk > 0) {
+                QSettings("LinStack", "LinStack").setValue("container/detected_sdk", sdk);
+                return sdk;
+            }
+            QString relStr = readPropFromBuildProp(bp, {"ro.build.version.release", "ro.system.build.version.release"});
+            if (!relStr.isEmpty()) {
+                int mapped = sdkFromReleaseString(relStr);
+                if (mapped > 0) {
+                    QSettings("LinStack", "LinStack").setValue("container/detected_sdk", mapped);
+                    return mapped;
+                }
+            }
+        }
+    }
+
+    // 2. Query active container via linstack prop get
+    if (m_sessionState == SessionState::Active || isSessionRunning()) {
+        QProcess proc;
+        PathResolver::configureProcess(&proc, QStringList() << "prop" << "get" << "ro.build.version.sdk");
+        proc.start();
+        if (proc.waitForFinished(1000) && proc.exitCode() == 0) {
+            QString out = QString::fromUtf8(proc.readAllStandardOutput()).trimmed();
+            bool ok = false;
+            int sdk = out.toInt(&ok);
+            if (ok && sdk > 0) {
+                QSettings("LinStack", "LinStack").setValue("container/detected_sdk", sdk);
+                return sdk;
+            }
+        }
+    }
+
+    // 3. Inspect linstack.cfg (system_ota)
+    QMap<QString, QString> cfg = readLinstackCfgSection("linstack");
+    QString ota = cfg.value("system_ota").toLower();
+    if (!ota.isEmpty() && ota != "none") {
+        if (ota.contains("lineage-18") || ota.contains("android-11") || ota.contains("11.0")) return 30;
+        if (ota.contains("lineage-19") || ota.contains("android-12") || ota.contains("12.0")) return 32;
+        if (ota.contains("lineage-20") || ota.contains("android-13") || ota.contains("13.0")) return 33;
+        if (ota.contains("lineage-21") || ota.contains("android-14") || ota.contains("14.0")) return 34;
+        if (ota.contains("lineage-22") || ota.contains("android-15") || ota.contains("15.0")) return 35;
+        if (ota.contains("lineage-23") || ota.contains("android-16") || ota.contains("16.0")) return 36;
+        if (ota.contains("lineage-24") || ota.contains("android-17") || ota.contains("17.0")) return 37;
+    }
+
+    // 4. Cached value from last active session
+    int cachedSdk = QSettings("LinStack", "LinStack").value("container/detected_sdk", 0).toInt();
+    if (cachedSdk > 0) {
+        return cachedSdk;
+    }
+
+    return 0;
+}
+
+QString LinstackService::detectAndroidVersion() const
+{
+    // 1. Check mounted rootfs build.prop
+    const QStringList buildProps = {
+        "/var/lib/linstack/rootfs/system/build.prop",
+        "/var/lib/linstack/rootfs/system/system/build.prop"
+    };
+    for (const QString &bp : buildProps) {
+        if (QFileInfo::exists(bp)) {
+            QString rel = readPropFromBuildProp(bp, {"ro.build.version.release", "ro.system.build.version.release"});
+            if (!rel.isEmpty()) {
+                QSettings("LinStack", "LinStack").setValue("container/detected_version", rel);
+                return rel;
+            }
+        }
+    }
+
+    // 2. Query active container via linstack prop get
+    if (m_sessionState == SessionState::Active || isSessionRunning()) {
+        QProcess proc;
+        PathResolver::configureProcess(&proc, QStringList() << "prop" << "get" << "ro.build.version.release");
+        proc.start();
+        if (proc.waitForFinished(1000) && proc.exitCode() == 0) {
+            QString out = QString::fromUtf8(proc.readAllStandardOutput()).trimmed();
+            if (!out.isEmpty() && out[0].isDigit()) {
+                QSettings("LinStack", "LinStack").setValue("container/detected_version", out);
+                return out;
+            }
+        }
+    }
+
+    // 3. Map from detected SDK
+    int sdk = detectAndroidSdk();
+    if (sdk > 0) {
+        QString mapped = releaseStringFromSdk(sdk);
+        if (!mapped.isEmpty()) {
+            return mapped;
+        }
+    }
+
+    // 4. Cached version from last active session
+    QString cachedVer = QSettings("LinStack", "LinStack").value("container/detected_version").toString().trimmed();
+    if (!cachedVer.isEmpty()) {
+        return cachedVer;
+    }
+
+    // 5. Default to Android 11 if indeterminate
+    return "11";
+}
+
+QString LinstackService::scriptAndroidVersion() const
+{
+    int sdk = detectAndroidSdk();
+    if (sdk >= 33) {
+        return "13";
+    }
+    if (sdk >= 30 && sdk < 33) {
+        return "11";
+    }
+    QString ver = detectAndroidVersion();
+    bool ok = false;
+    int major = ver.section('.', 0, 0).toInt(&ok);
+    if (ok && major >= 13) {
+        return "13";
+    }
+    return "11";
+}
+
+bool LinstackService::isScriptComponentInstalled(const QString &componentId) const
+{
+    const QString id = componentId.trimmed().toLower();
+    const QString ovSys = "/var/lib/linstack/overlay/system";
+    const QString ovVen = "/var/lib/linstack/overlay/vendor";
+    const QMap<QString, QString> props = readLinstackCfgSection("properties");
+
+    if (id == "gapps") {
+        return QFileInfo::exists(ovSys + "/priv-app/Phonesky") ||
+               QFileInfo::exists(ovSys + "/priv-app/PrebuiltGmsCore") ||
+               QFileInfo::exists(ovSys + "/priv-app/GoogleServicesFramework") ||
+               QFileInfo::exists(ovSys + "/product/priv-app/Phonesky") ||
+               QFileInfo::exists(ovSys + "/product/priv-app/GmsCore") ||
+               QFileInfo::exists(ovSys + "/system_ext/priv-app/GoogleServicesFramework");
+    }
+    if (id == "microg") {
+        return QFileInfo::exists(ovSys + "/priv-app/MicroGGMSCore") ||
+               QFileInfo::exists(ovSys + "/etc/init/microg.rc") ||
+               QFileInfo::exists(ovSys + "/bin/npem");
+    }
+    if (id == "libndk") {
+        return QFileInfo::exists(ovSys + "/etc/init/ndk_translation.rc") ||
+               QFileInfo::exists(ovSys + "/lib64/libndk_translation.so") ||
+               QFileInfo::exists(ovSys + "/lib/libndk_translation.so") ||
+               props.value("ro.dalvik.vm.native.bridge").contains("libndk_translation");
+    }
+    if (id == "libhoudini") {
+        return QFileInfo::exists(ovSys + "/etc/init/houdini.rc") ||
+               QFileInfo::exists(ovSys + "/lib64/libhoudini.so") ||
+               QFileInfo::exists(ovSys + "/lib/libhoudini.so") ||
+               props.value("ro.dalvik.vm.native.bridge").contains("libhoudini");
+    }
+    if (id == "magisk") {
+        return QFileInfo::exists(ovSys + "/etc/init/magisk");
+    }
+    if (id == "widevine") {
+        return QFileInfo::exists(ovVen + "/lib64/libwvhidl.so") ||
+               QFileInfo::exists(ovVen + "/lib/libwvhidl.so") ||
+               QFileInfo::exists(ovVen + "/lib64/libwvaidl.so") ||
+               QFileInfo::exists(ovVen + "/lib/libwvaidl.so") ||
+               QFileInfo::exists(ovVen + "/bin/move_widevine_data.sh");
+    }
+    if (id == "smartdock") {
+        return QFileInfo::exists(ovSys + "/priv-app/SmartDock") ||
+               QFileInfo::exists(ovSys + "/etc/init/smartdock.rc") ||
+               props.value("qemu.hw.mainkeys") == "1";
+    }
+    if (id == "fdroidpriv") {
+        return QFileInfo::exists(ovSys + "/priv-app/F-DroidPrivilegedExtension/F-DroidPrivilegedExtension.apk") ||
+               QFileInfo::exists(ovSys + "/priv-app/F-DroidPrivilegedExtension.apk") ||
+               QFileInfo::exists(ovSys + "/app/F-Droid/F-Droid.apk") ||
+               QFileInfo::exists(ovSys + "/etc/permissions/permissions_org.fdroid.fdroid.privileged.xml");
+    }
+    if (id == "nodataperm") {
+        return QFileInfo::exists(ovSys + "/etc/nodataperm.sh") ||
+               QFileInfo::exists(ovSys + "/etc/init/nodataperm.rc");
+    }
+    if (id == "hidestatusbar") {
+        return QFileInfo::exists(ovSys + "/product/overlay/hidestatusbar.apk");
+    }
+    return false;
+}
+
 QString LinstackService::findPythonInterpreter() const
 {
     // Check for virtualenv python first
@@ -972,7 +1274,28 @@ void LinstackService::executeScriptCommand(const QString &operationName, const Q
 
     m_activeScriptOp = operationName;
     emit scriptOperationStarted(operationName);
-    emit scriptOperationProgress(operationName, 10, "Starting privileged script execution...");
+
+    QStringList finalScriptArgs = scriptArgs;
+    if (!finalScriptArgs.contains("-a") && !finalScriptArgs.contains("--android-version")) {
+        finalScriptArgs.prepend(scriptAndroidVersion());
+        finalScriptArgs.prepend("-a");
+    }
+
+    const bool modifiesOverlay = scriptArgs.contains("install") ||
+                                 scriptArgs.contains("remove") ||
+                                 scriptArgs.contains("uninstall") ||
+                                 scriptArgs.contains("hack");
+
+    m_restartSessionAfterScript = false;
+    if (modifiesOverlay && (m_sessionState == SessionState::Active || isSessionRunning())) {
+        emit scriptOperationProgress(operationName, 5, "Stopping active container session for clean overlay modification...");
+        LOG_INFO("Scripts", QString("Stopping active session before %1").arg(operationName));
+        m_restartSessionAfterScript = true;
+        stopSession();
+        PathResolver::executeLinstack(QStringList() << "container" << "stop", 4000);
+    }
+
+    emit scriptOperationProgress(operationName, 12, "Starting privileged script execution...");
 
     m_scriptProcess = new QProcess(this);
     m_scriptProcess->setWorkingDirectory(m_scriptsPath);
@@ -986,39 +1309,55 @@ void LinstackService::executeScriptCommand(const QString &operationName, const Q
 
     if (!pkexec.isEmpty()) {
         executable = pkexec;
-        fullArgs << pythonBin << scriptMain << scriptArgs;
+        fullArgs << pythonBin << scriptMain << finalScriptArgs;
     } else {
         executable = pythonBin;
-        fullArgs << scriptMain << scriptArgs;
+        fullArgs << scriptMain << finalScriptArgs;
     }
 
     connect(m_scriptProcess, &QProcess::readyReadStandardOutput, this, [this]() {
         if (!m_scriptProcess) return;
         QString text = QString::fromUtf8(m_scriptProcess->readAllStandardOutput()).trimmed();
+        if (text.isEmpty()) return;
         emit logMessage(m_activeScriptOp, text);
 
-        int percent = 30;
+        int percent = 35;
         if (text.contains("Downloading", Qt::CaseInsensitive)) percent = 45;
         if (text.contains("Extracting", Qt::CaseInsensitive)) percent = 70;
-        if (text.contains("Installing", Qt::CaseInsensitive) || text.contains("Patching", Qt::CaseInsensitive)) percent = 85;
-        if (text.contains("Done", Qt::CaseInsensitive)) percent = 98;
+        if (text.contains("Installing", Qt::CaseInsensitive) || text.contains("Copying", Qt::CaseInsensitive) || text.contains("Patching", Qt::CaseInsensitive)) percent = 85;
+        if (text.contains("finished", Qt::CaseInsensitive) || text.contains("Done", Qt::CaseInsensitive)) percent = 98;
 
-        emit scriptOperationProgress(m_activeScriptOp, percent, text.left(60));
+        emit scriptOperationProgress(m_activeScriptOp, percent, text.section('\n', -1).left(70));
     });
 
     connect(m_scriptProcess, &QProcess::readyReadStandardError, this, [this]() {
         if (!m_scriptProcess) return;
         QString err = QString::fromUtf8(m_scriptProcess->readAllStandardError()).trimmed();
-        emit logMessage(m_activeScriptOp + " [Error]", err);
+        if (!err.isEmpty()) {
+            emit logMessage(m_activeScriptOp + " [Error]", err);
+        }
     });
 
     connect(m_scriptProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
             this, [this](int exitCode, QProcess::ExitStatus) {
         bool success = (exitCode == 0);
+        if (m_statusPollTimer && !m_statusPollTimer->isActive()) {
+            m_statusPollTimer->start();
+        }
+        if (m_adbBridgeEnabled && m_adbPollTimer && !m_adbPollTimer->isActive()) {
+            m_adbPollTimer->start();
+        }
+
         emit scriptOperationProgress(m_activeScriptOp, 100, success ? "Completed" : "Failed");
         emit scriptOperationFinished(m_activeScriptOp, success,
                                      success ? QString("%1 finished successfully.").arg(m_activeScriptOp)
                                              : QString("%1 exited with error code %2.").arg(m_activeScriptOp).arg(exitCode));
+
+        if (m_restartSessionAfterScript) {
+            m_restartSessionAfterScript = false;
+            QTimer::singleShot(1000, this, &LinstackService::startSession);
+        }
+
         m_scriptProcess->deleteLater();
         m_scriptProcess = nullptr;
     });
@@ -1026,19 +1365,105 @@ void LinstackService::executeScriptCommand(const QString &operationName, const Q
     m_scriptProcess->start(executable, fullArgs);
 }
 
+void LinstackService::installScriptComponent(const QString &id)
+{
+    executeScriptCommand(QString("Install %1").arg(id), QStringList() << "install" << id);
+}
+
+void LinstackService::uninstallScriptComponent(const QString &id)
+{
+    executeScriptCommand(QString("Uninstall %1").arg(id), QStringList() << "remove" << id);
+}
+
+void LinstackService::applyHackComponent(const QString &id)
+{
+    executeScriptCommand(QString("Apply Hack: %1").arg(id), QStringList() << "hack" << id);
+}
+
+void LinstackService::fetchGoogleDeviceId()
+{
+    if (m_deviceIdProcess && m_deviceIdProcess->state() != QProcess::NotRunning) {
+        emit googleDeviceIdFetched(false, "Device ID fetch is already in progress.");
+        return;
+    }
+
+    if (!isScriptsInstalled()) {
+        emit googleDeviceIdFetched(false, "LinStack_Scripts directory not found.");
+        return;
+    }
+
+    m_deviceIdProcess = new QProcess(this);
+    m_deviceIdProcess->setWorkingDirectory(m_scriptsPath);
+
+    QString pythonBin = findPythonInterpreter();
+    QString scriptMain = m_scriptsPath + "/main.py";
+    QString pkexec = QStandardPaths::findExecutable("pkexec");
+
+    QString executable;
+    QStringList fullArgs;
+    if (!pkexec.isEmpty()) {
+        executable = pkexec;
+        fullArgs << pythonBin << scriptMain << "certified";
+    } else {
+        executable = pythonBin;
+        fullArgs << scriptMain << "certified";
+    }
+
+    connect(m_deviceIdProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+            this, [this](int exitCode, QProcess::ExitStatus) {
+        QString out = QString::fromUtf8(m_deviceIdProcess->readAllStandardOutput()).trimmed();
+        QString err = QString::fromUtf8(m_deviceIdProcess->readAllStandardError()).trimmed();
+
+        m_deviceIdProcess->deleteLater();
+        m_deviceIdProcess = nullptr;
+
+        if (exitCode == 0) {
+            QString parsedId;
+            const QStringList lines = out.split('\n', Qt::SkipEmptyParts);
+            for (const QString &rawLine : lines) {
+                QString line = rawLine.trimmed();
+                if (line.startsWith("^") || line.contains("google.com/android/uncertified") || line.startsWith("Login")) {
+                    continue;
+                }
+                bool allDigits = !line.isEmpty();
+                for (QChar ch : line) {
+                    if (!ch.isDigit()) { allDigits = false; break; }
+                }
+                if (allDigits) {
+                    parsedId = line;
+                    break;
+                }
+            }
+            if (!parsedId.isEmpty()) {
+                emit googleDeviceIdFetched(true, parsedId);
+            } else {
+                emit googleDeviceIdFetched(false, out.isEmpty() ? "Could not parse Google Device ID. Ensure GApps is installed and container is running." : out);
+            }
+        } else {
+            QString msg = err.isEmpty() ? out : err;
+            if (msg.isEmpty()) {
+                msg = QString("Failed to retrieve Device ID (exit code %1). Ensure LinStack is running and GApps is installed.").arg(exitCode);
+            }
+            emit googleDeviceIdFetched(false, msg);
+        }
+    });
+
+    m_deviceIdProcess->start(executable, fullArgs);
+}
+
 void LinstackService::installGApps()
 {
-    executeScriptCommand("Install Google Play Services (GApps)", QStringList() << "install" << "gapps");
+    installScriptComponent("gapps");
 }
 
 void LinstackService::installLibndk()
 {
-    executeScriptCommand("Install ARM Translation (libndk)", QStringList() << "install" << "libndk");
+    installScriptComponent("libndk");
 }
 
 void LinstackService::installLibhoudini()
 {
-    executeScriptCommand("Install ARM Translation (libhoudini)", QStringList() << "install" << "libhoudini");
+    installScriptComponent("libhoudini");
 }
 
 QList<DeviceProfileInfo> LinstackService::predefinedProfiles() const

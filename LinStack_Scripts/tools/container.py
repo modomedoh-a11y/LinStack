@@ -1,53 +1,41 @@
 import configparser
 import os
 import sys
-# import dbus
-from tools.helper import run
+from tools.helper import run, get_linstack_cmd
 from tools.logger import Logger
 
-# def DBusContainerService(object_path="/ContainerManager", intf="id.waydro.ContainerManager"):
-#     return dbus.Interface(dbus.SystemBus().get_object("id.waydro.Container", object_path), intf)
 
-# def DBusSessionService(object_path="/SessionManager", intf="id.waydro.SessionManager"):
-#     return dbus.Interface(dbus.SessionBus().get_object("id.waydro.Session", object_path), intf)
+def get_config_file():
+    return os.environ.get("LINSTACK_CONFIG", "/var/lib/linstack/linstack.cfg")
 
-# def use_dbus():
-#     try:
-#         DBusContainerService()
-#     except:
-#         return False
-#     return True
 
 def use_overlayfs():
     cfg = configparser.ConfigParser()
-    cfg_file = os.environ.get("WAYDROID_CONFIG", "/var/lib/waydroid/waydroid.cfg")
+    cfg_file = get_config_file()
     if not os.path.isfile(cfg_file):
-        Logger.error("Cannot locate waydroid config file, reinit wayland and try again!")
+        Logger.error("Cannot locate linstack config file, reinit linstack and try again!")
         sys.exit(1)
     cfg.read(cfg_file)
-    if "waydroid" not in cfg:
+    section = "linstack" if "linstack" in cfg else ("waydroid" if "waydroid" in cfg else None)
+    if not section:
         Logger.error("Required entry in config was not found, Cannot continue!")
-    if "mount_overlays" not in cfg["waydroid"]:
         return False
-    if cfg["waydroid"]["mount_overlays"]=="True":
+    if "mount_overlays" not in cfg[section]:
+        return False
+    if cfg[section]["mount_overlays"] == "True":
         return True
     return False
 
 
-# def get_session():
-#     return DBusContainerService().GetSession()
-
 def stop():
-    # if use_dbus():
-    #     session = DBusContainerService().GetSession()
-    #     if session:
-    #         DBusContainerService().Stop(False)
-    # else:
-        run(["waydroid", "container", "stop"])
+    run(get_linstack_cmd() + ["container", "stop"])
 
 
 def is_running():
-        return "Session:\tRUNNING" in run(["waydroid", "status"]).stdout.decode()
+    output = run(get_linstack_cmd() + ["status"]).stdout.decode("utf-8", errors="replace")
+    return ("Session:\tRUNNING" in output) or ("Session: RUNNING" in output)
+
 
 def upgrade():
-    run(["waydroid", "upgrade", "-o"], ignore=r"\[.*\] Stopping container\n\[.*\] Starting container")
+    run(get_linstack_cmd() + ["upgrade", "-o"],
+        ignore=r"(\[.*\] )?Stopping container\n(\[.*\] )?Starting container")

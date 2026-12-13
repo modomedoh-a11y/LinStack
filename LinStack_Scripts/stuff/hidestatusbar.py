@@ -16,8 +16,9 @@ class HideStatusBar(General):
     ]
     def __init__(self, android_version="11") -> None:
         super().__init__()
-        self.dl_link = self.dl_links[android_version][0]
-        self.act_md5 = self.dl_links[android_version][1]
+        link_entry = self.dl_links.get(android_version, self.dl_links["11"])
+        self.dl_link = link_entry[0]
+        self.act_md5 = link_entry[1]
 
     def copy(self):
         rro_dir = os.path.join(
@@ -27,5 +28,6 @@ class HideStatusBar(General):
         shutil.copyfile(self.download_loc, os.path.join(
             rro_dir, "hidestatusbar.apk"))
 
+    @property
     def skip_extract(self):
         return True

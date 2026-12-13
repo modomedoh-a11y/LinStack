@@ -23,7 +23,12 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QTableWidget>
+#include <QProgressBar>
+#include <QGroupBox>
+#include <QMap>
 #include <QSize>
+
+class LinstackService;
 
 class SettingsDialog : public QDialog
 {
@@ -31,6 +36,8 @@ class SettingsDialog : public QDialog
 
 public:
     explicit SettingsDialog(QWidget *parent = nullptr);
+
+    void setService(LinstackService *service);
 
     int     targetFps()          const;
     bool    isShowFpsEnabled()   const;
@@ -54,20 +61,26 @@ signals:
 
 protected:
     void paintEvent(QPaintEvent *event) override;
+    void showEvent(QShowEvent *event) override;
 
 private:
     void setupUi();
+    void refreshScriptStates();
+    void updateActionButtonStyle(QPushButton *btn, bool installed, bool isHack);
 
-    // 9 Exact Sidebar Sections
+    // 10 Exact Sidebar Sections
     QWidget *createPerformanceTab();
     QWidget *createDisplayTab();
     QWidget *createGraphicsAudioTab();
     QWidget *createDevicesTab();
     QWidget *createPreferencesTab();
     QWidget *createPhoneProfileTab();
+    QWidget *createLinStackScriptsTab();
     QWidget *createShortcutsTab();
     QWidget *createSharedStorageTab();
     QWidget *createAdvancedTab();
+
+    LinstackService *m_service = nullptr;
 
     // Navigation Widgets
     QListWidget    *m_sidebar = nullptr;
@@ -116,18 +129,30 @@ private:
     // 6. Phone Profile
     QComboBox *m_comboPhoneProfile = nullptr;
 
-    // 7. Shortcuts
+    // 7. LinStack Scripts (index 6)
+    QLabel       *m_lblDetectedAndroid = nullptr;
+    QPushButton  *m_btnSetupVenv       = nullptr;
+    QGroupBox    *m_hackGroup          = nullptr;
+    QLabel       *m_lblScriptsStatus   = nullptr;
+    QProgressBar *m_progressScripts    = nullptr;
+    QMap<QString, QPushButton*> m_scriptActionButtons;
+    bool          m_scriptBusy         = false;
+
+    // 8. Shortcuts (index 7)
     QTableWidget *m_tableShortcuts = nullptr;
 
-    // 8. Shared Storage
+    // 9. Shared Storage (index 8)
     QCheckBox *m_checkSharedEnabled = nullptr;
     QLineEdit *m_editSharedPath     = nullptr;
 
-    // 9. Advanced
+    // 10. Advanced (index 9)
     QCheckBox   *m_checkAdbBridge    = nullptr;
     QCheckBox   *m_checkUInputBridge = nullptr;
     QCheckBox   *m_checkSwiftShader  = nullptr;
     QCheckBox   *m_checkDirectDmaBuf = nullptr;
+    QPushButton *m_btnGetDeviceId    = nullptr;
+    QLineEdit   *m_editDeviceId      = nullptr;
+    QPushButton *m_btnCopyDeviceId   = nullptr;
     QPushButton *m_btnOpenLogs       = nullptr;
     QPushButton *m_btnOpenLogDir     = nullptr;
 };

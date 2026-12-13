@@ -2,7 +2,7 @@ import gzip
 import os
 import re
 import platform
-import re
+import shutil
 import subprocess
 import sys
 import requests
@@ -16,32 +16,62 @@ def get_download_dir():
     download_loc = ""
     if os.environ.get("XDG_CACHE_HOME", None) is None:
         download_loc = os.path.join('/', "home", os.environ.get(
-            "SUDO_USER", os.environ["USER"]), ".cache", "waydroid-script", "downloads"
+            "SUDO_USER", os.environ["USER"]), ".cache", "linstack-script", "downloads"
         )
     else:
         download_loc = os.path.join(
-            os.environ["XDG_CACHE_HOME"], "waydroid-script", "downloads"
+            os.environ["XDG_CACHE_HOME"], "linstack-script", "downloads"
         )
     if not os.path.exists(download_loc):
         os.makedirs(download_loc)
     return download_loc
 
-# not good
+
 def get_data_dir():
-    return os.path.join('/', "home", os.environ.get("SUDO_USER", os.environ["USER"]), ".local", "share", "waydroid", "data")
+    return os.path.join('/', "home", os.environ.get("SUDO_USER", os.environ["USER"]), ".local", "share", "linstack", "data")
+
+
+def get_linstack_cmd():
+    env_bin = os.environ.get("LINSTACK_BIN")
+    if env_bin and os.path.exists(env_bin):
+        if env_bin.endswith(".py"):
+            sys_py = shutil.which("python3", path="/usr/bin:/usr/local/bin") or "python3"
+            return [sys_py, env_bin]
+        return [env_bin]
+
+    which_bin = shutil.which("linstack")
+    if which_bin:
+        return [which_bin]
+
+    script_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    candidates = [
+        "/usr/local/bin/linstack",
+        "/usr/bin/linstack",
+        "/opt/linstack/LinStack_core/linstack.py",
+        os.path.join(os.path.dirname(script_root), "LinStack", "LinStack_core", "linstack.py"),
+        os.path.join(script_root, "..", "LinStack", "LinStack_core", "linstack.py"),
+    ]
+    for cand in candidates:
+        if os.path.exists(cand):
+            if cand.endswith(".py"):
+                sys_py = shutil.which("python3", path="/usr/bin:/usr/local/bin") or "python3"
+                return [sys_py, os.path.abspath(cand)]
+            return [cand]
+
+    return ["linstack"]
+
 
 # execute on host
-def run(args: list, env: Optional[str] = None, ignore: Optional[str] = None):
+def run(args: list, env: Optional[dict] = None, ignore: Optional[str] = None):
     result = subprocess.run(
-        args=args, 
-        env=env, 
-        stdout=subprocess.PIPE, 
+        args=args,
+        env=env,
+        stdout=subprocess.PIPE,
         stderr=subprocess.PIPE
     )
 
-    # print(result.stdout.decode())
     if result.returncode != 0 and result.stderr:
-        error = result.stderr.decode("utf-8")
+        error = result.stderr.decode("utf-8", errors="replace")
         if ignore and re.match(ignore, error):
             return result
         Logger.error(error)
@@ -52,42 +82,55 @@ def run(args: list, env: Optional[str] = None, ignore: Optional[str] = None):
         )
     return result
 
-# execute on waydroid shell
+
+# execute on linstack shell
 def shell(arg: str, env: Optional[str] = None):
+    linstack_cmd = get_linstack_cmd()
+    cmd_prefix = (["sudo"] if os.geteuid() != 0 else []) + linstack_cmd + ["shell"]
     a = subprocess.Popen(
-        args=["sudo", "waydroid", "shell"],
+        args=cmd_prefix,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE
     )
-    subprocess.Popen(
-        args=["echo", "export BOOTCLASSPATH=/apex/com.android.art/javalib/core-oj.jar:/apex/com.android.art/javalib/core-libart.jar:/apex/com.android.art/javalib/core-icu4j.jar:/apex/com.android.art/javalib/okhttp.jar:/apex/com.android.art/javalib/bouncycastle.jar:/apex/com.android.art/javalib/apache-xml.jar:/system/framework/framework.jar:/system/framework/ext.jar:/system/framework/telephony-common.jar:/system/framework/voip-common.jar:/system/framework/ims-common.jar:/system/framework/framework-atb-backward-compatibility.jar:/apex/com.android.conscrypt/javalib/conscrypt.jar:/apex/com.android.media/javalib/updatable-media.jar:/apex/com.android.mediaprovider/javalib/framework-mediaprovider.jar:/apex/com.android.os.statsd/javalib/framework-statsd.jar:/apex/com.android.permission/javalib/framework-permission.jar:/apex/com.android.sdkext/javalib/framework-sdkextensions.jar:/apex/com.android.wifi/javalib/framework-wifi.jar:/apex/com.android.tethering/javalib/framework-tethering.jar"],
-        stdout=a.stdin,
-        stdin=subprocess.PIPE
-    ).communicate()
 
+    payload = (
+        "export BOOTCLASSPATH=/apex/com.android.art/javalib/core-oj.jar:"
+        "/apex/com.android.art/javalib/core-libart.jar:"
+        "/apex/com.android.art/javalib/core-icu4j.jar:"
+        "/apex/com.android.art/javalib/okhttp.jar:"
+        "/apex/com.android.art/javalib/bouncycastle.jar:"
+        "/apex/com.android.art/javalib/apache-xml.jar:"
+        "/system/framework/framework.jar:"
+        "/system/framework/ext.jar:"
+        "/system/framework/telephony-common.jar:"
+        "/system/framework/voip-common.jar:"
+        "/system/framework/ims-common.jar:"
+        "/system/framework/framework-atb-backward-compatibility.jar:"
+        "/apex/com.android.conscrypt/javalib/conscrypt.jar:"
+        "/apex/com.android.media/javalib/updatable-media.jar:"
+        "/apex/com.android.mediaprovider/javalib/framework-mediaprovider.jar:"
+        "/apex/com.android.os.statsd/javalib/framework-statsd.jar:"
+        "/apex/com.android.permission/javalib/framework-permission.jar:"
+        "/apex/com.android.sdkext/javalib/framework-sdkextensions.jar:"
+        "/apex/com.android.wifi/javalib/framework-wifi.jar:"
+        "/apex/com.android.tethering/javalib/framework-tethering.jar\n"
+    )
     if env:
-        subprocess.Popen(
-            args=["echo", env],
-            stdout=a.stdin,
-            stdin=subprocess.PIPE
-        ).communicate()
+        payload += env + "\n"
+    payload += arg + "\n"
 
-    subprocess.Popen(
-        args=["echo", arg],
-        stdout=a.stdin,
-        stdin=subprocess.PIPE
-    ).communicate()
-
-    a.stdin.close()
-    if a.stderr.read():
-        Logger.error(a.stderr.read().decode('utf-8'))
+    stdout_bytes, stderr_bytes = a.communicate(input=payload.encode("utf-8"))
+    if a.returncode != 0 and stderr_bytes:
+        err_str = stderr_bytes.decode("utf-8", errors="replace")
+        Logger.error(err_str)
         raise subprocess.CalledProcessError(
             returncode=a.returncode,
             cmd=a.args,
-            stderr=a.stderr
+            stderr=stderr_bytes
         )
-    return a.stdout.read().decode("utf-8")
+    return stdout_bytes.decode("utf-8", errors="replace")
+
 
 def download_file(url, f_name):
     md5 = ""
@@ -101,11 +144,12 @@ def download_file(url, f_name):
             file.write(data)
     progress_bar.close()
     with open(f_name, "rb") as f:
-        bytes = f.read()
-        md5 = hashlib.md5(bytes).hexdigest()
+        data_bytes = f.read()
+        md5 = hashlib.md5(data_bytes).hexdigest()
     if total_size_in_bytes != 0 and progress_bar.n != total_size_in_bytes:
         raise ValueError("Something went wrong while downloading")
     return md5
+
 
 def host():
     machine = platform.machine()
@@ -118,7 +162,7 @@ def host():
         "armv8l": ("armeabi-v7a", 32)
     }
     if machine in mapping:
-        if mapping[machine] == "x86_64":
+        if mapping[machine][0] == "x86_64":
             with open("/proc/cpuinfo") as f:
                 if "sse4_2" not in f.read():
                     Logger.warning("x86_64 CPU does not support SSE4.2, falling back to x86...")
@@ -133,11 +177,13 @@ def check_root():
         Logger.error("This script must be run as root. Aborting.")
         sys.exit(1)
 
+
 def backup(path):
     gz_filename = path+".gz"
     with gzip.open(gz_filename, 'wb') as f_gz:
         with open(path, "rb") as f:
             f_gz.write(f.read())
+
 
 def restore(path):
     gz_filename = path+".gz"

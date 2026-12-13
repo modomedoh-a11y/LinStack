@@ -129,7 +129,18 @@ public:
     void setScriptsPath(const QString &path);
     QString scriptsPath() const { return m_scriptsPath; }
     bool isScriptsInstalled() const;
+    bool isScriptsVenvReady() const;
     void installScriptsEnvironment();
+
+    int detectAndroidSdk() const;
+    QString detectAndroidVersion() const;
+    QString scriptAndroidVersion() const;
+    bool isScriptComponentInstalled(const QString &componentId) const;
+
+    void installScriptComponent(const QString &id);
+    void uninstallScriptComponent(const QString &id);
+    void applyHackComponent(const QString &id);
+    void fetchGoogleDeviceId();
 
     void installGApps();
     void installLibndk();
@@ -168,6 +179,7 @@ signals:
     void scriptOperationStarted(const QString &operation);
     void scriptOperationProgress(const QString &operation, int percent, const QString &statusText);
     void scriptOperationFinished(const QString &operation, bool success, const QString &details);
+    void googleDeviceIdFetched(bool success, const QString &deviceIdOrError);
 
     // APK Installation
     void apkInstallStarted(const QString &apkPath);
@@ -214,9 +226,10 @@ private:
     bool m_wasAlreadyRunning = false;
 
     // Active script operation process
-
     QProcess *m_scriptProcess = nullptr;
+    QProcess *m_deviceIdProcess = nullptr;
     QString m_activeScriptOp;
+    bool m_restartSessionAfterScript = false;
 
     // ADB Socket client & poller
     QTcpSocket *m_adbSocket = nullptr;

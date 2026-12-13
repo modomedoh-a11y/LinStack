@@ -27,9 +27,9 @@ class General:
     @property
     def copy_dir(self):
         if container.use_overlayfs():
-            return "/var/lib/waydroid/overlay"
+            return "/var/lib/linstack/overlay"
         else:
-            return "/tmp/waydroid"
+            return "/tmp/linstack"
 
     def download(self):
         Logger.info("Downloading {} now to {} .....".format(
@@ -76,28 +76,35 @@ class General:
             shutil.copy(os.path.join(os.path.join(os.path.dirname(__file__), "..", "bin",
                         self.arch[0], "resetprop")), bin_dir)
             os.chmod(os.path.join(bin_dir, "resetprop"), 0o755)
-        if not os.path.isfile(os.path.join(bin_dir, "resetprop.sh")):
-            with open(os.path.join(bin_dir, "resetprop.sh"), "w") as f:
-                f.write("#!/system/bin/sh\n")
-                f.write(
-                    "while read line; do /system/etc/resetprop ${line%=*} ${line#*=}; done < /vendor/waydroid.prop\n")
-            os.chmod(os.path.join(bin_dir, "resetprop.sh"), 0o755)
+        resetprop_sh = os.path.join(bin_dir, "resetprop.sh")
+        if not os.path.exists(bin_dir):
+            os.makedirs(bin_dir)
+        with open(resetprop_sh, "w") as f:
+            f.write("#!/system/bin/sh\n")
+            f.write("PROP_FILE=/vendor/linstack.prop\n")
+            f.write("[ ! -f \"$PROP_FILE\" ] && [ -f /vendor/waydroid.prop ] && PROP_FILE=/vendor/waydroid.prop\n")
+            f.write("[ -f \"$PROP_FILE\" ] && while read line; do /system/etc/resetprop ${line%=*} ${line#*=}; done < \"$PROP_FILE\"\n")
+        os.chmod(resetprop_sh, 0o755)
         if not os.path.isfile(resetprop_rc):
             if not os.path.exists(os.path.dirname(resetprop_rc)):
                 os.makedirs(os.path.dirname(resetprop_rc))
             with open(resetprop_rc, "w") as f:
                 f.write(
-                    "on post-fs-data\n    exec u:r:su:s0 root root -- /system/bin/sh /system/bin/resetprop.sh")
+                    "on post-fs-data\n    exec u:r:su:s0 root root -- /system/bin/sh /system/etc/resetprop.sh")
             os.chmod(resetprop_rc, 0o644)
 
+        cfg_file = os.environ.get("LINSTACK_CONFIG", "/var/lib/linstack/linstack.cfg")
         cfg = configparser.ConfigParser()
-        cfg.read("/var/lib/waydroid/waydroid.cfg")
+        cfg.read(cfg_file)
+        if not cfg.has_section('properties'):
+            cfg.add_section('properties')
 
         for key in self.apply_props.keys():
             if self.apply_props[key]:
                 cfg.set('properties', key, self.apply_props[key])
 
-        with open("/var/lib/waydroid/waydroid.cfg", "w") as f:
+        os.makedirs(os.path.dirname(cfg_file), exist_ok=True)
+        with open(cfg_file, "w") as f:
             cfg.write(f)
 
     def extract_app_lib(self, apk_file_path):
@@ -152,13 +159,17 @@ class General:
                 self.set_perm2(path, recursive=True)
 
     def remove_props(self):
+        cfg_file = os.environ.get("LINSTACK_CONFIG", "/var/lib/linstack/linstack.cfg")
+        if not os.path.isfile(cfg_file):
+            return
         cfg = configparser.ConfigParser()
-        cfg.read("/var/lib/waydroid/waydroid.cfg")
+        cfg.read(cfg_file)
 
-        for key in self.apply_props.keys():
-            cfg.remove_option('properties', key)
+        if cfg.has_section('properties'):
+            for key in self.apply_props.keys():
+                cfg.remove_option('properties', key)
 
-        with open("/var/lib/waydroid/waydroid.cfg", "w") as f:
+        with open(cfg_file, "w") as f:
             cfg.write(f)
 
     def copy(self):

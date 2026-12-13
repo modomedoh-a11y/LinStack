@@ -9,6 +9,7 @@
  */
 
 #include "SettingsDialog.h"
+#include "LinstackService.h"
 #include "Theme.h"
 #include "Logger.h"
 
@@ -23,13 +24,20 @@
 #include <QScreen>
 #include <QKeyEvent>
 #include <QKeySequence>
+#include <QShowEvent>
 #include <QSettings>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QStandardPaths>
 #include <QDir>
 #include <QDesktopServices>
 #include <QUrl>
 #include <QMessageBox>
+#include <QScrollArea>
+#include <QFrame>
+#include <QClipboard>
+#include <QApplication>
+#include <QTimer>
 
 // ============================================================================
 // Interactive Hotkey KeyCaptureButton
@@ -120,12 +128,95 @@ SettingsDialog::SettingsDialog(QWidget *parent)
     : QDialog(parent)
 {
     setWindowTitle("LinStack 1.0 - Settings");
-    setFixedSize(760, 560);
+    setFixedSize(780, 580);
     setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint);
     setAttribute(Qt::WA_TranslucentBackground, false);
     setStyleSheet(Theme::cyberEmeraldStyleSheet());
 
     setupUi();
+}
+
+void SettingsDialog::setService(LinstackService *service)
+{
+    if (m_service == service) {
+        refreshScriptStates();
+        return;
+    }
+
+    if (m_service) {
+        disconnect(m_service, nullptr, this, nullptr);
+    }
+
+    m_service = service;
+
+    if (m_service) {
+        connect(m_service, &LinstackService::scriptOperationStarted, this, [this](const QString &op) {
+            m_scriptBusy = true;
+            if (m_lblScriptsStatus) {
+                m_lblScriptsStatus->setStyleSheet("color: #00FF66; font-size: 11px; font-weight: 600; border: none; background: transparent;");
+                m_lblScriptsStatus->setText(QString("Running: %1...").arg(op));
+            }
+            if (m_progressScripts) {
+                m_progressScripts->setValue(5);
+            }
+            refreshScriptStates();
+        });
+
+        connect(m_service, &LinstackService::scriptOperationProgress, this, [this](const QString &, int percent, const QString &statusText) {
+            if (m_progressScripts) {
+                m_progressScripts->setValue(qBound(0, percent, 100));
+            }
+            if (m_lblScriptsStatus && !statusText.isEmpty()) {
+                m_lblScriptsStatus->setText(statusText);
+            }
+        });
+
+        connect(m_service, &LinstackService::scriptOperationFinished, this, [this](const QString &, bool success, const QString &details) {
+            m_scriptBusy = false;
+            if (m_progressScripts) {
+                m_progressScripts->setValue(success ? 100 : 0);
+            }
+            if (m_lblScriptsStatus) {
+                m_lblScriptsStatus->setStyleSheet(success
+                    ? "color: #00FF66; font-size: 11px; font-weight: 600; border: none; background: transparent;"
+                    : "color: #EF4444; font-size: 11px; font-weight: 600; border: none; background: transparent;");
+                m_lblScriptsStatus->setText(details);
+            }
+            refreshScriptStates();
+        });
+
+        connect(m_service, &LinstackService::googleDeviceIdFetched, this, [this](bool success, const QString &deviceIdOrError) {
+            if (m_btnGetDeviceId) {
+                m_btnGetDeviceId->setEnabled(true);
+                m_btnGetDeviceId->setText("Get Google Device ID");
+            }
+            if (success) {
+                if (m_editDeviceId) {
+                    m_editDeviceId->setText(deviceIdOrError);
+                }
+                if (m_btnCopyDeviceId) {
+                    m_btnCopyDeviceId->setEnabled(true);
+                }
+            } else {
+                if (m_editDeviceId) {
+                    m_editDeviceId->clear();
+                    m_editDeviceId->setPlaceholderText("Unable to fetch ID — check session & GApps");
+                }
+                if (m_btnCopyDeviceId) {
+                    m_btnCopyDeviceId->setEnabled(false);
+                }
+                QMessageBox::warning(this, "Google Device ID", deviceIdOrError);
+            }
+        });
+    }
+
+    refreshScriptStates();
+}
+
+void SettingsDialog::showEvent(QShowEvent *event)
+{
+    QDialog::showEvent(event);
+    refreshScriptStates();
 }
 
 void SettingsDialog::setupUi()
@@ -161,7 +252,7 @@ void SettingsDialog::setupUi()
 
     // Left Sidebar Navigation
     m_sidebar = new QListWidget(this);
-    m_sidebar->setFixedWidth(185);
+    m_sidebar->setFixedWidth(188);
     m_sidebar->setFocusPolicy(Qt::NoFocus);
     m_sidebar->setStyleSheet(
         "QListWidget {"
@@ -172,7 +263,7 @@ void SettingsDialog::setupUi()
         "  padding: 6px 4px;"
         "}"
         "QListWidget::item {"
-        "  height: 38px;"
+        "  height: 36px;"
         "  color: #9CA3AF;"
         "  font-size: 12px;"
         "  font-weight: 600;"
@@ -199,6 +290,7 @@ void SettingsDialog::setupUi()
         "🖱  Devices",
         "⚙  Preferences",
         "📱  Phone Profile",
+        "🧩  LinStack Scripts",
         "⌨  Shortcuts",
         "📁  Shared Storage",
         "🛠  Advanced"
@@ -221,16 +313,17 @@ void SettingsDialog::setupUi()
         "}"
     );
 
-    // 9 Sections in Exact Order
-    m_stack->addWidget(createPerformanceTab());    // 0
-    m_stack->addWidget(createDisplayTab());        // 1
-    m_stack->addWidget(createGraphicsAudioTab());  // 2
-    m_stack->addWidget(createDevicesTab());        // 3
-    m_stack->addWidget(createPreferencesTab());    // 4
-    m_stack->addWidget(createPhoneProfileTab());   // 5
-    m_stack->addWidget(createShortcutsTab());      // 6
-    m_stack->addWidget(createSharedStorageTab());  // 7
-    m_stack->addWidget(createAdvancedTab());       // 8
+    // 10 Sections in Exact Order
+    m_stack->addWidget(createPerformanceTab());     // 0
+    m_stack->addWidget(createDisplayTab());         // 1
+    m_stack->addWidget(createGraphicsAudioTab());   // 2
+    m_stack->addWidget(createDevicesTab());         // 3
+    m_stack->addWidget(createPreferencesTab());     // 4
+    m_stack->addWidget(createPhoneProfileTab());    // 5
+    m_stack->addWidget(createLinStackScriptsTab()); // 6
+    m_stack->addWidget(createShortcutsTab());       // 7
+    m_stack->addWidget(createSharedStorageTab());   // 8
+    m_stack->addWidget(createAdvancedTab());        // 9
 
     connect(m_sidebar, &QListWidget::currentRowChanged, m_stack, &QStackedWidget::setCurrentIndex);
     m_sidebar->setCurrentRow(0);
@@ -820,6 +913,306 @@ QWidget *SettingsDialog::createPhoneProfileTab()
 }
 
 // ----------------------------------------------------------------------------
+// 6. LinStack Scripts (Index 6, right after Phone Profile)
+// ----------------------------------------------------------------------------
+QWidget *SettingsDialog::createLinStackScriptsTab()
+{
+    auto *tab = new QWidget(this);
+    auto *layout = new QVBoxLayout(tab);
+    layout->setContentsMargins(14, 14, 14, 12);
+    layout->setSpacing(10);
+
+    // Top Status Header: Detected Android Version Badge + Optional Venv Setup Button
+    auto *headerRow = new QHBoxLayout();
+    headerRow->setSpacing(8);
+
+    m_lblDetectedAndroid = new QLabel("Detected Target: Android 11 (Default)", tab);
+    m_lblDetectedAndroid->setStyleSheet(
+        "background-color: rgba(16, 185, 129, 0.14);"
+        "color: #00FF66;"
+        "border: 1px solid #10B981;"
+        "border-radius: 5px;"
+        "padding: 5px 10px;"
+        "font-size: 11px;"
+        "font-weight: 700;"
+    );
+    m_lblDetectedAndroid->setToolTip("Automatically detected from the LinStack container rootfs / props / config.");
+    headerRow->addWidget(m_lblDetectedAndroid);
+    headerRow->addStretch(1);
+
+    m_btnSetupVenv = new QPushButton("⚙ Setup Scripts Environment", tab);
+    m_btnSetupVenv->setCursor(Qt::PointingHandCursor);
+    m_btnSetupVenv->setToolTip("Creates the Python virtual environment and installs required packages for LinStack_Scripts.");
+    m_btnSetupVenv->setStyleSheet(
+        "QPushButton { background: #161F30; border: 1px solid #F59E0B; color: #FBBF24; "
+        "font-weight: 700; font-size: 11px; padding: 5px 10px; border-radius: 5px; }"
+        "QPushButton:hover { background: rgba(245, 158, 11, 0.2); }"
+    );
+    connect(m_btnSetupVenv, &QPushButton::clicked, this, [this]() {
+        if (m_service) m_service->installScriptsEnvironment();
+    });
+    headerRow->addWidget(m_btnSetupVenv);
+
+    layout->addLayout(headerRow);
+
+    // Scrollable Container for Standard Packages + Bottom Hack Section
+    auto *scroll = new QScrollArea(tab);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setStyleSheet(
+        "QScrollArea { background: transparent; border: none; }"
+        "QScrollBar:vertical { background: #0D121D; width: 8px; border-radius: 4px; }"
+        "QScrollBar::handle:vertical { background: #1F2937; min-height: 24px; border-radius: 4px; }"
+        "QScrollBar::handle:vertical:hover { background: #10B981; }"
+        "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }"
+    );
+
+    auto *scrollContent = new QWidget(scroll);
+    scrollContent->setStyleSheet("background: transparent;");
+    auto *scrollLayout = new QVBoxLayout(scrollContent);
+    scrollLayout->setContentsMargins(0, 2, 6, 4);
+    scrollLayout->setSpacing(8);
+
+    struct ScriptItemSpec {
+        QString id;
+        QString title;
+        QString tooltip;
+    };
+
+    const QList<ScriptItemSpec> standardPackages = {
+        {
+            "gapps",
+            "Google Play Services (GApps)",
+            "Installs Google Play Store, Google Play Services, and Google Services Framework (OpenGApps for Android 11 / MindTheGapps for Android 13)."
+        },
+        {
+            "microg",
+            "microG Services",
+            "Lightweight open-source replacement for Google Play Services with lower RAM/CPU usage, plus Aurora Store and Aurora Droid."
+        },
+        {
+            "libndk",
+            "ARM Translation (libndk)",
+            "ARM-to-x86_64 translation layer by Google — recommended for running ARM Android games on x86_64 CPUs (especially AMD)."
+        },
+        {
+            "libhoudini",
+            "ARM Translation (libhoudini)",
+            "Intel proprietary ARM-to-x86_64 binary translation layer — optimized for Intel CPUs to run ARM/ARM64 Android apps and games."
+        },
+        {
+            "magisk",
+            "Magisk Root (Magisk Delta)",
+            "Installs Magisk Delta into the LinStack system overlay for root access, Zygisk modules, and root hiding."
+        },
+        {
+            "widevine",
+            "Widevine DRM (L3)",
+            "Installs Widevine DRM L3 libraries required for protected streaming playback in apps like Netflix, Disney+, and Prime Video."
+        },
+        {
+            "smartdock",
+            "SmartDock Desktop Launcher",
+            "Installs SmartDock — a desktop-mode launcher and taskbar tailored for windowed Android and mouse/keyboard navigation."
+        },
+        {
+            "fdroidpriv",
+            "F-Droid Privileged Extension",
+            "Installs F-Droid and the F-Droid Privileged Extension for silent background app installations and updates."
+        }
+    };
+
+    auto createItemRow = [this](QWidget *parentWidget, const ScriptItemSpec &spec, bool isHack) -> QFrame* {
+        auto *row = new QFrame(parentWidget);
+        row->setToolTip(spec.tooltip);
+        row->setStyleSheet(
+            "QFrame { background-color: #0D121D; border: 1px solid #1F2937; border-radius: 6px; }"
+            "QFrame:hover { border-color: #10B981; background-color: #111827; }"
+        );
+        auto *rowLay = new QHBoxLayout(row);
+        rowLay->setContentsMargins(12, 8, 10, 8);
+        rowLay->setSpacing(10);
+
+        auto *textCol = new QVBoxLayout();
+        textCol->setSpacing(2);
+
+        auto *lblTitle = new QLabel(spec.title, row);
+        lblTitle->setStyleSheet("color: #F9FAFB; font-size: 12px; font-weight: 700; border: none; background: transparent;");
+        lblTitle->setToolTip(spec.tooltip);
+        textCol->addWidget(lblTitle);
+
+        auto *lblSub = new QLabel(spec.id, row);
+        lblSub->setStyleSheet("color: #6B7280; font-size: 10px; font-family: monospace; border: none; background: transparent;");
+        lblSub->setToolTip(spec.tooltip);
+        textCol->addWidget(lblSub);
+
+        rowLay->addLayout(textCol, 1);
+
+        auto *btn = new QPushButton(isHack ? "Hack" : "Install", row);
+        btn->setFixedSize(94, 28);
+        btn->setCursor(Qt::PointingHandCursor);
+        btn->setToolTip(spec.tooltip);
+        updateActionButtonStyle(btn, false, isHack);
+
+        const QString itemId = spec.id;
+        connect(btn, &QPushButton::clicked, this, [this, itemId, isHack]() {
+            if (!m_service || m_scriptBusy) return;
+            if (m_service->isScriptComponentInstalled(itemId)) {
+                m_service->uninstallScriptComponent(itemId);
+            } else if (isHack) {
+                m_service->applyHackComponent(itemId);
+            } else {
+                m_service->installScriptComponent(itemId);
+            }
+        });
+
+        rowLay->addWidget(btn);
+        m_scriptActionButtons.insert(spec.id, btn);
+        return row;
+    };
+
+    for (const auto &spec : standardPackages) {
+        scrollLayout->addWidget(createItemRow(scrollContent, spec, false));
+    }
+
+    // Bottom Dedicated Hack Section (below standard packages)
+    m_hackGroup = new QGroupBox("Hack", scrollContent);
+    m_hackGroup->setStyleSheet("QGroupBox { color: #F59E0B; font-weight: 700; border: 1px solid #374151; border-radius: 6px; margin-top: 8px; padding-top: 14px; }");
+    auto *hackLayout = new QVBoxLayout(m_hackGroup);
+    hackLayout->setContentsMargins(10, 10, 10, 10);
+    hackLayout->setSpacing(8);
+
+    const QList<ScriptItemSpec> hackOptions = {
+        {
+            "nodataperm",
+            "No Data Permission (nodataperm)",
+            "Hack: Grants full read/write permissions to /sdcard/Android/data & obb on Android 11"
+        },
+        {
+            "hidestatusbar",
+            "Hide Status Bar (hidestatusbar)",
+            "Hack: Hides the top Android status bar for fullscreen gaming"
+        }
+    };
+
+    for (const auto &spec : hackOptions) {
+        hackLayout->addWidget(createItemRow(m_hackGroup, spec, true));
+    }
+
+    scrollLayout->addWidget(m_hackGroup);
+    scrollLayout->addStretch(1);
+    scroll->setWidget(scrollContent);
+    layout->addWidget(scroll, 1);
+
+    // Live Inline Progress Bar & Status Label
+    auto *statusFrame = new QFrame(tab);
+    statusFrame->setStyleSheet("QFrame { background-color: #0D121D; border: 1px solid #1F2937; border-radius: 6px; }");
+    auto *statusLay = new QVBoxLayout(statusFrame);
+    statusLay->setContentsMargins(10, 8, 10, 8);
+    statusLay->setSpacing(5);
+
+    m_lblScriptsStatus = new QLabel("Ready — hover over any item for details, then click Install / Uninstall.", statusFrame);
+    m_lblScriptsStatus->setStyleSheet("color: #9CA3AF; font-size: 11px; border: none; background: transparent;");
+    statusLay->addWidget(m_lblScriptsStatus);
+
+    m_progressScripts = new QProgressBar(statusFrame);
+    m_progressScripts->setRange(0, 100);
+    m_progressScripts->setValue(0);
+    m_progressScripts->setTextVisible(false);
+    m_progressScripts->setFixedHeight(8);
+    m_progressScripts->setStyleSheet(
+        "QProgressBar { background-color: #161F30; border: 1px solid #1F2937; border-radius: 4px; }"
+        "QProgressBar::chunk { background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #10B981, stop:1 #00FF66); border-radius: 3px; }"
+    );
+    statusLay->addWidget(m_progressScripts);
+
+    layout->addWidget(statusFrame);
+    return tab;
+}
+
+void SettingsDialog::updateActionButtonStyle(QPushButton *btn, bool installed, bool isHack)
+{
+    if (!btn) return;
+    if (installed) {
+        btn->setText("Uninstall");
+        btn->setStyleSheet(
+            "QPushButton { background-color: rgba(239, 68, 68, 0.18); border: 1px solid #EF4444; "
+            "color: #FCA5A5; font-weight: 700; font-size: 11px; border-radius: 5px; }"
+            "QPushButton:hover { background-color: rgba(239, 68, 68, 0.35); color: #FFFFFF; }"
+            "QPushButton:disabled { background-color: #111827; border-color: #1F2937; color: #4B5563; }"
+        );
+    } else {
+        btn->setText(isHack ? "Hack" : "Install");
+        btn->setStyleSheet(
+            "QPushButton { background-color: rgba(16, 185, 129, 0.18); border: 1px solid #10B981; "
+            "color: #00FF66; font-weight: 700; font-size: 11px; border-radius: 5px; }"
+            "QPushButton:hover { background-color: rgba(0, 255, 102, 0.28); color: #FFFFFF; }"
+            "QPushButton:disabled { background-color: #111827; border-color: #1F2937; color: #4B5563; }"
+        );
+    }
+}
+
+void SettingsDialog::refreshScriptStates()
+{
+    if (!m_lblDetectedAndroid) return;
+
+    int sdk = 0;
+    QString ver = "11";
+    QString scriptVer = "11";
+    bool venvReady = false;
+
+    if (m_service) {
+        sdk = m_service->detectAndroidSdk();
+        ver = m_service->detectAndroidVersion();
+        scriptVer = m_service->scriptAndroidVersion();
+        venvReady = m_service->isScriptsVenvReady();
+    }
+
+    if (sdk > 0) {
+        if (scriptVer != ver.section('.', 0, 0)) {
+            m_lblDetectedAndroid->setText(
+                QString("Detected Target: Android %1 (SDK %2 • Scripts: %3)").arg(ver).arg(sdk).arg(scriptVer));
+        } else {
+            m_lblDetectedAndroid->setText(
+                QString("Detected Target: Android %1 (SDK %2)").arg(ver).arg(sdk));
+        }
+    } else {
+        m_lblDetectedAndroid->setText(QString("Detected Target: Android %1 (Default)").arg(ver));
+    }
+
+    if (m_btnSetupVenv) {
+        m_btnSetupVenv->setVisible(m_service && m_service->isScriptsInstalled() && !venvReady);
+        m_btnSetupVenv->setEnabled(!m_scriptBusy);
+    }
+
+    const bool isAndroid11 = (scriptVer == "11");
+    if (m_hackGroup) {
+        m_hackGroup->setTitle(isAndroid11 ? "Hack (Android 11)" : "Hack (Android 11 Only)");
+        m_hackGroup->setToolTip(isAndroid11
+            ? "System framework hacks compatible with Android 11."
+            : QString("Hacks require Android 11 (currently detected Android %1 / Scripts target %2).").arg(ver, scriptVer));
+    }
+
+    for (auto it = m_scriptActionButtons.constBegin(); it != m_scriptActionButtons.constEnd(); ++it) {
+        const QString &id = it.key();
+        QPushButton *btn = it.value();
+        const bool isHack = (id == "nodataperm" || id == "hidestatusbar");
+        const bool installed = m_service ? m_service->isScriptComponentInstalled(id) : false;
+
+        updateActionButtonStyle(btn, installed, isHack);
+
+        if (m_scriptBusy || !m_service) {
+            btn->setEnabled(false);
+        } else if (isHack && !isAndroid11 && !installed) {
+            btn->setEnabled(false);
+            btn->setToolTip(QString("Requires Android 11 target (detected Android %1).").arg(ver));
+        } else {
+            btn->setEnabled(true);
+        }
+    }
+}
+
+// ----------------------------------------------------------------------------
 // 7. Shortcuts
 // ----------------------------------------------------------------------------
 QWidget *SettingsDialog::createShortcutsTab()
@@ -945,10 +1338,22 @@ QWidget *SettingsDialog::createSharedStorageTab()
 // ----------------------------------------------------------------------------
 QWidget *SettingsDialog::createAdvancedTab()
 {
-    auto *tab = new QWidget(this);
+    auto *scroll = new QScrollArea(this);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setStyleSheet(
+        "QScrollArea { background: transparent; border: none; }"
+        "QScrollBar:vertical { background: #0D121D; width: 8px; border-radius: 4px; }"
+        "QScrollBar::handle:vertical { background: #1F2937; min-height: 24px; border-radius: 4px; }"
+        "QScrollBar::handle:vertical:hover { background: #10B981; }"
+        "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }"
+    );
+
+    auto *tab = new QWidget(scroll);
+    tab->setStyleSheet("background: transparent;");
     auto *layout = new QVBoxLayout(tab);
     layout->setContentsMargins(16, 16, 16, 16);
-    layout->setSpacing(14);
+    layout->setSpacing(12);
 
     QSettings s("LinStack", "LinStack");
 
@@ -956,7 +1361,7 @@ QWidget *SettingsDialog::createAdvancedTab()
     auto *adbGroup = new QGroupBox("Android Debug Bridge (ADB)", tab);
     adbGroup->setStyleSheet("QGroupBox { color: #10B981; font-weight: 700; border: 1px solid #1F2937; border-radius: 6px; margin-top: 6px; padding-top: 14px; }");
     auto *adbLayout = new QVBoxLayout(adbGroup);
-    adbLayout->setSpacing(8);
+    adbLayout->setSpacing(6);
 
     m_checkAdbBridge = new QCheckBox("Enable ADB Debugging (127.0.0.1:5555)", adbGroup);
     bool adbDefault = s.value("advanced/adb_bridge_enabled", false).toBool();
@@ -991,6 +1396,60 @@ QWidget *SettingsDialog::createAdvancedTab()
     containerLayout->addWidget(m_checkUInputBridge);
 
     layout->addWidget(containerGroup);
+
+    // Google Play Certification (Device ID)
+    auto *certGroup = new QGroupBox("Google Play Certification (Device ID)", tab);
+    certGroup->setStyleSheet("QGroupBox { color: #10B981; font-weight: 700; border: 1px solid #1F2937; border-radius: 6px; margin-top: 6px; padding-top: 14px; }");
+    auto *certLayout = new QVBoxLayout(certGroup);
+    certLayout->setSpacing(8);
+
+    auto *certDesc = new QLabel("Retrieve your Google Services Framework (GSF) Android ID while the container is running to certify your device at google.com/android/uncertified.", certGroup);
+    certDesc->setWordWrap(true);
+    certDesc->setStyleSheet("color: #9CA3AF; font-size: 11px;");
+    certLayout->addWidget(certDesc);
+
+    auto *certRow = new QHBoxLayout();
+    certRow->setSpacing(8);
+
+    m_editDeviceId = new QLineEdit(certGroup);
+    m_editDeviceId->setReadOnly(true);
+    m_editDeviceId->setPlaceholderText("Click 'Get Google Device ID' while session is active...");
+    m_editDeviceId->setStyleSheet("QLineEdit { background: #0D121D; border: 1px solid #1F2937; border-radius: 5px; color: #00FF66; font-family: monospace; font-weight: 700; padding: 6px 10px; }");
+    certRow->addWidget(m_editDeviceId, 1);
+
+    m_btnGetDeviceId = new QPushButton("Get Google Device ID", certGroup);
+    m_btnGetDeviceId->setCursor(Qt::PointingHandCursor);
+    m_btnGetDeviceId->setToolTip("Retrieves the container's Google Services Framework (GSF) ID via LinStack_Scripts (requires active container & GApps) for Play Store device certification.");
+    m_btnGetDeviceId->setStyleSheet("QPushButton { background: #161F30; border: 1px solid #10B981; color: #00FF66; font-weight: 600; padding: 6px 12px; border-radius: 5px; } QPushButton:hover { background: rgba(16, 185, 129, 0.2); } QPushButton:disabled { color: #4B5563; border-color: #1F2937; }");
+    connect(m_btnGetDeviceId, &QPushButton::clicked, this, [this]() {
+        if (!m_service) {
+            QMessageBox::warning(this, "Google Device ID", "LinstackService is not connected.");
+            return;
+        }
+        m_btnGetDeviceId->setEnabled(false);
+        m_btnGetDeviceId->setText("Fetching...");
+        m_editDeviceId->setPlaceholderText("Querying Google Services database via pkexec...");
+        m_service->fetchGoogleDeviceId();
+    });
+    certRow->addWidget(m_btnGetDeviceId);
+
+    m_btnCopyDeviceId = new QPushButton("Copy ID", certGroup);
+    m_btnCopyDeviceId->setEnabled(false);
+    m_btnCopyDeviceId->setCursor(Qt::PointingHandCursor);
+    m_btnCopyDeviceId->setStyleSheet("QPushButton { background: #111827; border: 1px solid #1F2937; color: #9CA3AF; font-weight: 600; padding: 6px 12px; border-radius: 5px; } QPushButton:hover { color: #F9FAFB; border-color: #10B981; } QPushButton:disabled { color: #374151; }");
+    connect(m_btnCopyDeviceId, &QPushButton::clicked, this, [this]() {
+        if (m_editDeviceId && !m_editDeviceId->text().isEmpty()) {
+            QApplication::clipboard()->setText(m_editDeviceId->text());
+            m_btnCopyDeviceId->setText("✓ Copied");
+            QTimer::singleShot(1500, m_btnCopyDeviceId, [this]() {
+                if (m_btnCopyDeviceId) m_btnCopyDeviceId->setText("Copy ID");
+            });
+        }
+    });
+    certRow->addWidget(m_btnCopyDeviceId);
+
+    certLayout->addLayout(certRow);
+    layout->addWidget(certGroup);
 
     // Diagnostics & Runtime Logs
     auto *logsGroup = new QGroupBox("Diagnostics & Runtime Logs", tab);
@@ -1029,7 +1488,8 @@ QWidget *SettingsDialog::createAdvancedTab()
     layout->addWidget(logsGroup);
 
     layout->addStretch(1);
-    return tab;
+    scroll->setWidget(tab);
+    return scroll;
 }
 
 // ----------------------------------------------------------------------------

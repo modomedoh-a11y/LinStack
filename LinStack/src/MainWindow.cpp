@@ -1008,6 +1008,7 @@ void MainWindow::handleSettings()
             }
         });
     }
+    m_settingsDialog->setService(m_service);
     m_settingsDialog->exec();
 }
 
