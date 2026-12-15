@@ -130,6 +130,8 @@ public:
     QString scriptsPath() const { return m_scriptsPath; }
     bool isScriptsInstalled() const;
     bool isScriptsVenvReady() const;
+    bool isScriptOperationRunning() const;
+    QString activeScriptOperation() const { return m_activeScriptOp; }
     void installScriptsEnvironment();
 
     int detectAndroidSdk() const;
@@ -227,9 +229,12 @@ private:
 
     // Active script operation process
     QProcess *m_scriptProcess = nullptr;
+    QProcess *m_venvProcess = nullptr;
     QProcess *m_deviceIdProcess = nullptr;
     QString m_activeScriptOp;
     bool m_restartSessionAfterScript = false;
+    mutable int m_cachedDetectedSdk = 0;
+    mutable QString m_cachedDetectedVersion;
 
     // ADB Socket client & poller
     QTcpSocket *m_adbSocket = nullptr;

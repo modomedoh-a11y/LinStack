@@ -72,7 +72,7 @@ def install_app(args):
         if arch == "x86_64":
             install_list.append(Houdini(args.android_version))
         else:
-            Logger.warn("libhoudini is not supported on your CPU")
+            Logger.warning("libhoudini is not supported on your CPU")
     if "magisk" in app:
         install_list.append(Magisk())
     if "widevine" in app:
@@ -85,6 +85,10 @@ def install_app(args):
         install_list.append(Mitm(args.ca_cert_file))
     if "fdroidpriv" in app:
         install_list.append(FDroidPriv(args.android_version))
+
+    if not install_list:
+        Logger.warning("No compatible packages selected for installation.")
+        return
 
     copy_dir = "/tmp/linstack"
     if not container.use_overlayfs():
@@ -104,6 +108,8 @@ def install_app(args):
 
         mount("system", copy_dir)
         mount("vendor", copy_dir)
+    elif container.is_container_active():
+        container.stop()
 
     for item in install_list:
         item.install()
@@ -146,6 +152,8 @@ def remove_app(args):
         container.stop()
         mount("system", copy_dir)
         mount("vendor", copy_dir)
+    elif container.is_container_active():
+        container.stop()
 
     for item in remove_list:
         item.uninstall()
@@ -186,6 +194,8 @@ def hack_option(args):
 
         mount("system", copy_dir)
         mount("vendor", copy_dir)
+    elif container.is_container_active():
+        container.stop()
 
     for item in hack_list:
         item.install()

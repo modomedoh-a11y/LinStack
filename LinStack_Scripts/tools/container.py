@@ -36,6 +36,17 @@ def is_running():
     return ("Session:\tRUNNING" in output) or ("Session: RUNNING" in output)
 
 
+def is_container_active():
+    if os.path.ismount("/var/lib/linstack/rootfs") or os.path.ismount("/var/lib/linstack/rootfs/vendor"):
+        return True
+    output = run(get_linstack_cmd() + ["status"]).stdout.decode("utf-8", errors="replace")
+    return (
+        "Session:\tRUNNING" in output or "Session: RUNNING" in output or
+        "Container:\tRUNNING" in output or "Container: RUNNING" in output or
+        "Container:\tFROZEN" in output or "Container: FROZEN" in output
+    )
+
+
 def upgrade():
     run(get_linstack_cmd() + ["upgrade", "-o"],
         ignore=r"(\[.*\] )?Stopping container\n(\[.*\] )?Starting container")

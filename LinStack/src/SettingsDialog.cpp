@@ -151,6 +151,12 @@ void SettingsDialog::setService(LinstackService *service)
 
     if (m_service) {
         connect(m_service, &LinstackService::scriptOperationStarted, this, [this](const QString &op) {
+            if (op.startsWith(QStringLiteral("Apply Device Profile:")) && m_service && m_service->isScriptOperationRunning()) {
+                return;
+            }
+            if (op.startsWith(QStringLiteral("Apply Device Profile:"))) {
+                return;
+            }
             m_scriptBusy = true;
             if (m_lblScriptsStatus) {
                 m_lblScriptsStatus->setStyleSheet("color: #00FF66; font-size: 11px; font-weight: 600; border: none; background: transparent;");
@@ -162,7 +168,10 @@ void SettingsDialog::setService(LinstackService *service)
             refreshScriptStates();
         });
 
-        connect(m_service, &LinstackService::scriptOperationProgress, this, [this](const QString &, int percent, const QString &statusText) {
+        connect(m_service, &LinstackService::scriptOperationProgress, this, [this](const QString &op, int percent, const QString &statusText) {
+            if (op.startsWith(QStringLiteral("Apply Device Profile:"))) {
+                return;
+            }
             if (m_progressScripts) {
                 m_progressScripts->setValue(qBound(0, percent, 100));
             }
@@ -171,8 +180,11 @@ void SettingsDialog::setService(LinstackService *service)
             }
         });
 
-        connect(m_service, &LinstackService::scriptOperationFinished, this, [this](const QString &, bool success, const QString &details) {
-            m_scriptBusy = false;
+        connect(m_service, &LinstackService::scriptOperationFinished, this, [this](const QString &op, bool success, const QString &details) {
+            if (op.startsWith(QStringLiteral("Apply Device Profile:"))) {
+                return;
+            }
+            m_scriptBusy = m_service ? m_service->isScriptOperationRunning() : false;
             if (m_progressScripts) {
                 m_progressScripts->setValue(success ? 100 : 0);
             }
@@ -183,6 +195,18 @@ void SettingsDialog::setService(LinstackService *service)
                 m_lblScriptsStatus->setText(details);
             }
             refreshScriptStates();
+        });
+
+        connect(m_service, &LinstackService::sessionStateChanged, this, [this](LinstackService::SessionState state) {
+            if (isVisible() && (state == LinstackService::SessionState::Active ||
+                                state == LinstackService::SessionState::Idle ||
+                                state == LinstackService::SessionState::Terminated)) {
+                QTimer::singleShot(250, this, [this]() {
+                    if (isVisible()) {
+                        refreshScriptStates();
+                    }
+                });
+            }
         });
 
         connect(m_service, &LinstackService::googleDeviceIdFetched, this, [this](bool success, const QString &deviceIdOrError) {
@@ -947,6 +971,7 @@ QWidget *SettingsDialog::createLinStackScriptsTab()
         "QPushButton { background: #161F30; border: 1px solid #F59E0B; color: #FBBF24; "
         "font-weight: 700; font-size: 11px; padding: 5px 10px; border-radius: 5px; }"
         "QPushButton:hover { background: rgba(245, 158, 11, 0.2); }"
+        "QPushButton:disabled { background-color: #111827; border-color: #1F2937; color: #4B5563; }"
     );
     connect(m_btnSetupVenv, &QPushButton::clicked, this, [this]() {
         if (m_service) m_service->installScriptsEnvironment();
@@ -1068,6 +1093,7 @@ QWidget *SettingsDialog::createLinStackScriptsTab()
 
         rowLay->addWidget(btn);
         m_scriptActionButtons.insert(spec.id, btn);
+        m_scriptTooltips.insert(spec.id, spec.tooltip);
         return row;
     };
 
@@ -1159,13 +1185,26 @@ void SettingsDialog::refreshScriptStates()
     int sdk = 0;
     QString ver = "11";
     QString scriptVer = "11";
+    bool scriptsInstalled = false;
     bool venvReady = false;
 
     if (m_service) {
+        m_scriptBusy = m_service->isScriptOperationRunning();
+        scriptsInstalled = m_service->isScriptsInstalled();
+        venvReady = m_service->isScriptsVenvReady();
         sdk = m_service->detectAndroidSdk();
         ver = m_service->detectAndroidVersion();
         scriptVer = m_service->scriptAndroidVersion();
-        venvReady = m_service->isScriptsVenvReady();
+
+        if (m_scriptBusy && m_lblScriptsStatus && !m_service->activeScriptOperation().isEmpty()) {
+            m_lblScriptsStatus->setStyleSheet("color: #00FF66; font-size: 11px; font-weight: 600; border: none; background: transparent;");
+            m_lblScriptsStatus->setText(QString("Running: %1...").arg(m_service->activeScriptOperation()));
+        } else if (!scriptsInstalled && m_lblScriptsStatus) {
+            m_lblScriptsStatus->setStyleSheet("color: #F59E0B; font-size: 11px; font-weight: 600; border: none; background: transparent;");
+            m_lblScriptsStatus->setText(QString("LinStack_Scripts not found (checked %1).").arg(m_service->scriptsPath()));
+        }
+    } else {
+        m_scriptBusy = false;
     }
 
     if (sdk > 0) {
@@ -1181,7 +1220,7 @@ void SettingsDialog::refreshScriptStates()
     }
 
     if (m_btnSetupVenv) {
-        m_btnSetupVenv->setVisible(m_service && m_service->isScriptsInstalled() && !venvReady);
+        m_btnSetupVenv->setVisible(m_service && scriptsInstalled && !venvReady);
         m_btnSetupVenv->setEnabled(!m_scriptBusy);
     }
 
@@ -1201,13 +1240,15 @@ void SettingsDialog::refreshScriptStates()
 
         updateActionButtonStyle(btn, installed, isHack);
 
-        if (m_scriptBusy || !m_service) {
+        if (m_scriptBusy || !m_service || !scriptsInstalled) {
             btn->setEnabled(false);
+            btn->setToolTip(m_scriptTooltips.value(id));
         } else if (isHack && !isAndroid11 && !installed) {
             btn->setEnabled(false);
             btn->setToolTip(QString("Requires Android 11 target (detected Android %1).").arg(ver));
         } else {
             btn->setEnabled(true);
+            btn->setToolTip(m_scriptTooltips.value(id));
         }
     }
 }
@@ -1377,7 +1418,7 @@ QWidget *SettingsDialog::createAdvancedTab()
     layout->addWidget(adbGroup);
 
     // Advanced Container & Rendering Options
-    auto *containerGroup = new QGroupBox("Advanced Container & Rendering Pipeline", tab);
+    auto *containerGroup = new QGroupBox("Advanced Container && Rendering Pipeline", tab);
     containerGroup->setStyleSheet("QGroupBox { color: #10B981; font-weight: 700; border: 1px solid #1F2937; border-radius: 6px; margin-top: 6px; padding-top: 14px; }");
     auto *containerLayout = new QVBoxLayout(containerGroup);
     containerLayout->setSpacing(8);
@@ -1413,7 +1454,7 @@ QWidget *SettingsDialog::createAdvancedTab()
 
     m_editDeviceId = new QLineEdit(certGroup);
     m_editDeviceId->setReadOnly(true);
-    m_editDeviceId->setPlaceholderText("Click 'Get Google Device ID' while session is active...");
+    m_editDeviceId->setPlaceholderText("GSF ID (active session)");
     m_editDeviceId->setStyleSheet("QLineEdit { background: #0D121D; border: 1px solid #1F2937; border-radius: 5px; color: #00FF66; font-family: monospace; font-weight: 700; padding: 6px 10px; }");
     certRow->addWidget(m_editDeviceId, 1);
 
@@ -1452,7 +1493,7 @@ QWidget *SettingsDialog::createAdvancedTab()
     layout->addWidget(certGroup);
 
     // Diagnostics & Runtime Logs
-    auto *logsGroup = new QGroupBox("Diagnostics & Runtime Logs", tab);
+    auto *logsGroup = new QGroupBox("Diagnostics && Runtime Logs", tab);
     logsGroup->setStyleSheet("QGroupBox { color: #10B981; font-weight: 700; border: 1px solid #1F2937; border-radius: 6px; margin-top: 6px; padding-top: 14px; }");
     auto *logsLayout = new QVBoxLayout(logsGroup);
     logsLayout->setSpacing(10);

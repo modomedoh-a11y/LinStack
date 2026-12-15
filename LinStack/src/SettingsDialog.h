@@ -136,6 +136,7 @@ private:
     QLabel       *m_lblScriptsStatus   = nullptr;
     QProgressBar *m_progressScripts    = nullptr;
     QMap<QString, QPushButton*> m_scriptActionButtons;
+    QMap<QString, QString>      m_scriptTooltips;
     bool          m_scriptBusy         = false;
 
     // 8. Shortcuts (index 7)

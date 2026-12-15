@@ -22,6 +22,7 @@
 #include <QSettings>
 #include <QFile>
 #include <QTextStream>
+#include <QEventLoop>
 
 namespace {
 
@@ -112,14 +113,14 @@ QString releaseStringFromSdk(int sdk)
 LinstackService::LinstackService(QObject *parent)
     : QObject(parent)
 {
-    // User data location follows XDG via PathResolver, prioritizing bundled scripts
+    // User data location follows XDG via PathResolver, prioritizing app-relative/repo scripts first
     QString appDir = QCoreApplication::applicationDirPath();
     QStringList candidateScriptDirs = {
-        "/opt/linstack/LinStack_Scripts",
         appDir + "/LinStack_Scripts",
         appDir + "/../LinStack_Scripts",
         appDir + "/../../LinStack_Scripts",
         QDir::currentPath() + "/LinStack_Scripts",
+        "/opt/linstack/LinStack_Scripts",
         PathResolver::userDataDir() + "/LinStack_Scripts"
     };
     for (const QString &d : candidateScriptDirs) {
@@ -247,12 +248,14 @@ LinstackService::~LinstackService()
         }
     }
 
-    // Terminate any currently running script process
-    if (m_scriptProcess && m_scriptProcess->state() != QProcess::NotRunning) {
-        m_scriptProcess->terminate();
-        if (!m_scriptProcess->waitForFinished(1000)) {
-            m_scriptProcess->kill();
-            m_scriptProcess->waitForFinished(500);
+    // Terminate any currently running script / venv / device-id process
+    for (QProcess *p : {m_scriptProcess, m_venvProcess, m_deviceIdProcess}) {
+        if (p && p->state() != QProcess::NotRunning) {
+            p->terminate();
+            if (!p->waitForFinished(1000)) {
+                p->kill();
+                p->waitForFinished(500);
+            }
         }
     }
 }
@@ -324,13 +327,17 @@ void LinstackService::setSessionState(SessionState state)
 {
     if (m_sessionState != state) {
         m_sessionState = state;
-        emit sessionStateChanged(m_sessionState);
         if (m_sessionState == SessionState::Active) {
+            m_cachedDetectedSdk = 0;
+            m_cachedDetectedVersion.clear();
             QTimer::singleShot(1500, this, [this]() {
-                detectAndroidSdk();
-                detectAndroidVersion();
+                if (m_sessionState == SessionState::Active) {
+                    detectAndroidSdk();
+                    detectAndroidVersion();
+                }
             });
         }
+        emit sessionStateChanged(m_sessionState);
     }
 }
 
@@ -876,6 +883,7 @@ void LinstackService::stopSession()
     }
 
     setSessionState(SessionState::Idle);
+    m_isStopping = false;
     emit logMessage("Session", "LinStack session stopped.");
     LOG_INFO("Session", "LinStack session stopped.");
 }
@@ -949,6 +957,10 @@ void LinstackService::refreshStatus()
         sysChk.waitForFinished(800);
         if (sysChk.exitCode() != 0) {
             setContainerState(ContainerState::Stopped);
+            if (m_sessionState == SessionState::Active) {
+                m_hasFirstFrame = false;
+                setSessionState(SessionState::Idle);
+            }
             return;
         }
     }
@@ -959,12 +971,23 @@ void LinstackService::refreshStatus()
     connect(statusProc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
             this, [this, statusProc](int exitCode, QProcess::ExitStatus) {
         if (exitCode == 0) {
-            QString out = statusProc->readAllStandardOutput();
-            if (out.contains("Session: RUNNING", Qt::CaseInsensitive)) {
+            const QString out = QString::fromUtf8(statusProc->readAllStandardOutput());
+            static const QRegularExpression rxSessionRunning(QStringLiteral("Session:\\s+RUNNING"), QRegularExpression::CaseInsensitiveOption);
+            static const QRegularExpression rxSessionStopped(QStringLiteral("Session:\\s+STOPPED"), QRegularExpression::CaseInsensitiveOption);
+            static const QRegularExpression rxContainerRunning(QStringLiteral("Container:\\s+(RUNNING|FROZEN)"), QRegularExpression::CaseInsensitiveOption);
+            static const QRegularExpression rxContainerStopped(QStringLiteral("Container:\\s+STOPPED"), QRegularExpression::CaseInsensitiveOption);
+
+            if (rxSessionRunning.match(out).hasMatch()) {
                 setSessionState(SessionState::Active);
+            } else if (rxSessionStopped.match(out).hasMatch() && m_sessionState == SessionState::Active) {
+                m_hasFirstFrame = false;
+                setSessionState(SessionState::Idle);
             }
-            if (out.contains("Container: RUNNING", Qt::CaseInsensitive)) {
+
+            if (rxContainerRunning.match(out).hasMatch()) {
                 setContainerState(ContainerState::Running);
+            } else if (rxContainerStopped.match(out).hasMatch()) {
+                setContainerState(ContainerState::Stopped);
             }
         }
         statusProc->deleteLater();
@@ -992,9 +1015,16 @@ bool LinstackService::isScriptsVenvReady() const
     return isScriptsInstalled() && QFileInfo::exists(m_scriptsPath + "/venv/bin/python3");
 }
 
+bool LinstackService::isScriptOperationRunning() const
+{
+    return !m_activeScriptOp.isEmpty() ||
+           (m_scriptProcess && m_scriptProcess->state() != QProcess::NotRunning) ||
+           (m_venvProcess && m_venvProcess->state() != QProcess::NotRunning);
+}
+
 int LinstackService::detectAndroidSdk() const
 {
-    // 1. Check mounted rootfs build.prop
+    // 1. Check mounted rootfs build.prop (fast file read)
     const QStringList buildProps = {
         "/var/lib/linstack/rootfs/system/build.prop",
         "/var/lib/linstack/rootfs/system/system/build.prop"
@@ -1005,6 +1035,7 @@ int LinstackService::detectAndroidSdk() const
             bool ok = false;
             int sdk = sdkStr.toInt(&ok);
             if (ok && sdk > 0) {
+                m_cachedDetectedSdk = sdk;
                 QSettings("LinStack", "LinStack").setValue("container/detected_sdk", sdk);
                 return sdk;
             }
@@ -1012,6 +1043,7 @@ int LinstackService::detectAndroidSdk() const
             if (!relStr.isEmpty()) {
                 int mapped = sdkFromReleaseString(relStr);
                 if (mapped > 0) {
+                    m_cachedDetectedSdk = mapped;
                     QSettings("LinStack", "LinStack").setValue("container/detected_sdk", mapped);
                     return mapped;
                 }
@@ -1019,38 +1051,50 @@ int LinstackService::detectAndroidSdk() const
         }
     }
 
-    // 2. Query active container via linstack prop get
-    if (m_sessionState == SessionState::Active || isSessionRunning()) {
+    // 2. If already cached in memory during this run (and session isn't freshly active without cache), return fast
+    if (m_cachedDetectedSdk > 0) {
+        return m_cachedDetectedSdk;
+    }
+
+    // 3. Query active container via linstack prop get (only when active to avoid blocking when stopped)
+    if (m_sessionState == SessionState::Active) {
         QProcess proc;
         PathResolver::configureProcess(&proc, QStringList() << "prop" << "get" << "ro.build.version.sdk");
         proc.start();
-        if (proc.waitForFinished(1000) && proc.exitCode() == 0) {
+        if (proc.waitForFinished(1200) && proc.exitCode() == 0) {
             QString out = QString::fromUtf8(proc.readAllStandardOutput()).trimmed();
             bool ok = false;
             int sdk = out.toInt(&ok);
             if (ok && sdk > 0) {
+                m_cachedDetectedSdk = sdk;
                 QSettings("LinStack", "LinStack").setValue("container/detected_sdk", sdk);
                 return sdk;
             }
         }
     }
 
-    // 3. Inspect linstack.cfg (system_ota)
+    // 4. Inspect linstack.cfg (system_ota)
     QMap<QString, QString> cfg = readLinstackCfgSection("linstack");
     QString ota = cfg.value("system_ota").toLower();
     if (!ota.isEmpty() && ota != "none") {
-        if (ota.contains("lineage-18") || ota.contains("android-11") || ota.contains("11.0")) return 30;
-        if (ota.contains("lineage-19") || ota.contains("android-12") || ota.contains("12.0")) return 32;
-        if (ota.contains("lineage-20") || ota.contains("android-13") || ota.contains("13.0")) return 33;
-        if (ota.contains("lineage-21") || ota.contains("android-14") || ota.contains("14.0")) return 34;
-        if (ota.contains("lineage-22") || ota.contains("android-15") || ota.contains("15.0")) return 35;
-        if (ota.contains("lineage-23") || ota.contains("android-16") || ota.contains("16.0")) return 36;
-        if (ota.contains("lineage-24") || ota.contains("android-17") || ota.contains("17.0")) return 37;
+        int otaSdk = 0;
+        if (ota.contains("lineage-18") || ota.contains("android-11") || ota.contains("11.0")) otaSdk = 30;
+        else if (ota.contains("lineage-19") || ota.contains("android-12") || ota.contains("12.0")) otaSdk = 32;
+        else if (ota.contains("lineage-20") || ota.contains("android-13") || ota.contains("13.0")) otaSdk = 33;
+        else if (ota.contains("lineage-21") || ota.contains("android-14") || ota.contains("14.0")) otaSdk = 34;
+        else if (ota.contains("lineage-22") || ota.contains("android-15") || ota.contains("15.0")) otaSdk = 35;
+        else if (ota.contains("lineage-23") || ota.contains("android-16") || ota.contains("16.0")) otaSdk = 36;
+        else if (ota.contains("lineage-24") || ota.contains("android-17") || ota.contains("17.0")) otaSdk = 37;
+        if (otaSdk > 0) {
+            m_cachedDetectedSdk = otaSdk;
+            return otaSdk;
+        }
     }
 
-    // 4. Cached value from last active session
+    // 5. Cached value from last active session
     int cachedSdk = QSettings("LinStack", "LinStack").value("container/detected_sdk", 0).toInt();
     if (cachedSdk > 0) {
+        m_cachedDetectedSdk = cachedSdk;
         return cachedSdk;
     }
 
@@ -1068,20 +1112,26 @@ QString LinstackService::detectAndroidVersion() const
         if (QFileInfo::exists(bp)) {
             QString rel = readPropFromBuildProp(bp, {"ro.build.version.release", "ro.system.build.version.release"});
             if (!rel.isEmpty()) {
+                m_cachedDetectedVersion = rel;
                 QSettings("LinStack", "LinStack").setValue("container/detected_version", rel);
                 return rel;
             }
         }
     }
 
+    if (!m_cachedDetectedVersion.isEmpty()) {
+        return m_cachedDetectedVersion;
+    }
+
     // 2. Query active container via linstack prop get
-    if (m_sessionState == SessionState::Active || isSessionRunning()) {
+    if (m_sessionState == SessionState::Active) {
         QProcess proc;
         PathResolver::configureProcess(&proc, QStringList() << "prop" << "get" << "ro.build.version.release");
         proc.start();
-        if (proc.waitForFinished(1000) && proc.exitCode() == 0) {
+        if (proc.waitForFinished(1200) && proc.exitCode() == 0) {
             QString out = QString::fromUtf8(proc.readAllStandardOutput()).trimmed();
             if (!out.isEmpty() && out[0].isDigit()) {
+                m_cachedDetectedVersion = out;
                 QSettings("LinStack", "LinStack").setValue("container/detected_version", out);
                 return out;
             }
@@ -1093,6 +1143,7 @@ QString LinstackService::detectAndroidVersion() const
     if (sdk > 0) {
         QString mapped = releaseStringFromSdk(sdk);
         if (!mapped.isEmpty()) {
+            m_cachedDetectedVersion = mapped;
             return mapped;
         }
     }
@@ -1100,6 +1151,7 @@ QString LinstackService::detectAndroidVersion() const
     // 4. Cached version from last active session
     QString cachedVer = QSettings("LinStack", "LinStack").value("container/detected_version").toString().trimmed();
     if (!cachedVer.isEmpty()) {
+        m_cachedDetectedVersion = cachedVer;
         return cachedVer;
     }
 
@@ -1200,18 +1252,25 @@ QString LinstackService::findPythonInterpreter() const
 
 void LinstackService::installScriptsEnvironment()
 {
-    emit scriptOperationStarted("Setup LinStack Scripts Environment");
-    emit scriptOperationProgress("Setup LinStack Scripts Environment", 10, "Locating bundled LinStack_Scripts...");
+    const QString opName = QStringLiteral("Setup LinStack Scripts Environment");
+    if (isScriptOperationRunning()) {
+        emit scriptOperationFinished(opName, false, "Another script operation is already active.");
+        return;
+    }
+
+    m_activeScriptOp = opName;
+    emit scriptOperationStarted(opName);
+    emit scriptOperationProgress(opName, 10, "Locating bundled LinStack_Scripts...");
 
     // Re-resolve candidate script dirs if current path is invalid
     if (!isScriptsInstalled()) {
         QString appDir = QCoreApplication::applicationDirPath();
         QStringList candidateDirs = {
-            "/opt/linstack/LinStack_Scripts",
             appDir + "/LinStack_Scripts",
             appDir + "/../LinStack_Scripts",
             appDir + "/../../LinStack_Scripts",
             QDir::currentPath() + "/LinStack_Scripts",
+            "/opt/linstack/LinStack_Scripts",
             PathResolver::userDataDir() + "/LinStack_Scripts"
         };
         for (const QString &d : candidateDirs) {
@@ -1223,15 +1282,16 @@ void LinstackService::installScriptsEnvironment()
     }
 
     if (!isScriptsInstalled()) {
-        emit scriptOperationFinished("Setup LinStack Scripts Environment", false,
-            QString("Bundled LinStack_Scripts directory not found (checked /opt/linstack/LinStack_Scripts and relative paths)."));
+        m_activeScriptOp.clear();
+        emit scriptOperationFinished(opName, false,
+            QString("Bundled LinStack_Scripts directory not found (checked relative paths and /opt/linstack/LinStack_Scripts)."));
         return;
     }
 
-    emit scriptOperationProgress("Setup LinStack Scripts Environment", 30, "Configuring Python virtualenv & dependencies...");
+    emit scriptOperationProgress(opName, 30, "Configuring Python virtualenv & dependencies...");
 
-    auto *venvProc = new QProcess(this);
-    venvProc->setWorkingDirectory(m_scriptsPath);
+    m_venvProcess = new QProcess(this);
+    m_venvProcess->setWorkingDirectory(m_scriptsPath);
 
     bool needsRoot = !QFileInfo(m_scriptsPath).isWritable();
     QString pkexec = QStandardPaths::findExecutable("pkexec");
@@ -1239,27 +1299,43 @@ void LinstackService::installScriptsEnvironment()
     QString setupCmd = QString("cd \"%1\" && python3 -m venv venv && ./venv/bin/pip install -r requirements.txt")
                        .arg(m_scriptsPath);
 
-    connect(venvProc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
-            this, [this, venvProc](int venvExit, QProcess::ExitStatus) {
-        if (venvExit == 0) {
-            emit scriptOperationProgress("Setup LinStack Scripts Environment", 100, "Ready");
-            emit scriptOperationFinished("Setup LinStack Scripts Environment", true, "LinStack_Scripts environment configured successfully.");
-        } else {
-            emit scriptOperationFinished("Setup LinStack Scripts Environment", false, "Failed to initialize Python virtualenv or install requirements.");
+    connect(m_venvProcess, &QProcess::errorOccurred, this, [this, opName](QProcess::ProcessError err) {
+        if (err == QProcess::FailedToStart && m_venvProcess) {
+            QProcess *proc = m_venvProcess;
+            m_venvProcess = nullptr;
+            m_activeScriptOp.clear();
+            emit scriptOperationProgress(opName, 0, "Failed to start setup");
+            emit scriptOperationFinished(opName, false, "Failed to launch Python virtualenv setup process.");
+            proc->deleteLater();
         }
-        venvProc->deleteLater();
+    });
+
+    connect(m_venvProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+            this, [this, opName](int venvExit, QProcess::ExitStatus) {
+        QProcess *proc = m_venvProcess;
+        m_venvProcess = nullptr;
+        m_activeScriptOp.clear();
+        if (venvExit == 0) {
+            emit scriptOperationProgress(opName, 100, "Ready");
+            emit scriptOperationFinished(opName, true, "LinStack_Scripts environment configured successfully.");
+        } else if (venvExit == 126 || venvExit == 127) {
+            emit scriptOperationFinished(opName, false, "Privilege authorization was cancelled or failed.");
+        } else {
+            emit scriptOperationFinished(opName, false, "Failed to initialize Python virtualenv or install requirements.");
+        }
+        if (proc) proc->deleteLater();
     });
 
     if (needsRoot && !pkexec.isEmpty()) {
-        venvProc->start(pkexec, QStringList() << "sh" << "-c" << setupCmd);
+        m_venvProcess->start(pkexec, QStringList() << "sh" << "-c" << setupCmd);
     } else {
-        venvProc->start("/bin/bash", QStringList() << "-c" << setupCmd);
+        m_venvProcess->start("/bin/bash", QStringList() << "-c" << setupCmd);
     }
 }
 
 void LinstackService::executeScriptCommand(const QString &operationName, const QStringList &scriptArgs)
 {
-    if (m_scriptProcess && m_scriptProcess->state() != QProcess::NotRunning) {
+    if (isScriptOperationRunning()) {
         emit scriptOperationFinished(operationName, false, "Another script operation is already active.");
         return;
     }
@@ -1287,12 +1363,18 @@ void LinstackService::executeScriptCommand(const QString &operationName, const Q
                                  scriptArgs.contains("hack");
 
     m_restartSessionAfterScript = false;
-    if (modifiesOverlay && (m_sessionState == SessionState::Active || isSessionRunning())) {
+    if (modifiesOverlay &&
+        (m_sessionState == SessionState::Active ||
+         m_sessionState == SessionState::Starting ||
+         isSessionRunning())) {
         emit scriptOperationProgress(operationName, 5, "Stopping active container session for clean overlay modification...");
+        QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
         LOG_INFO("Scripts", QString("Stopping active session before %1").arg(operationName));
         m_restartSessionAfterScript = true;
         stopSession();
-        PathResolver::executeLinstack(QStringList() << "container" << "stop", 4000);
+        if (isSessionRunning()) {
+            stopContainerServiceSync(5000);
+        }
     }
 
     emit scriptOperationProgress(operationName, 12, "Starting privileged script execution...");
@@ -1338,8 +1420,34 @@ void LinstackService::executeScriptCommand(const QString &operationName, const Q
         }
     });
 
+    connect(m_scriptProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError err) {
+        if (err == QProcess::FailedToStart && m_scriptProcess) {
+            QProcess *proc = m_scriptProcess;
+            QString op = m_activeScriptOp;
+            m_scriptProcess = nullptr;
+            m_activeScriptOp.clear();
+            if (m_statusPollTimer && !m_statusPollTimer->isActive()) m_statusPollTimer->start();
+            if (m_adbBridgeEnabled && m_adbPollTimer && !m_adbPollTimer->isActive()) m_adbPollTimer->start();
+
+            emit scriptOperationProgress(op, 0, "Failed to start");
+            emit scriptOperationFinished(op, false, QString("%1 failed to start privileged script process.").arg(op));
+
+            if (m_restartSessionAfterScript) {
+                m_restartSessionAfterScript = false;
+                emit waylandCompositorRestartRequested();
+                QTimer::singleShot(1200, this, &LinstackService::startSession);
+            }
+            proc->deleteLater();
+        }
+    });
+
     connect(m_scriptProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
             this, [this](int exitCode, QProcess::ExitStatus) {
+        QProcess *proc = m_scriptProcess;
+        QString op = m_activeScriptOp;
+        m_scriptProcess = nullptr;
+        m_activeScriptOp.clear();
+
         bool success = (exitCode == 0);
         if (m_statusPollTimer && !m_statusPollTimer->isActive()) {
             m_statusPollTimer->start();
@@ -1348,18 +1456,25 @@ void LinstackService::executeScriptCommand(const QString &operationName, const Q
             m_adbPollTimer->start();
         }
 
-        emit scriptOperationProgress(m_activeScriptOp, 100, success ? "Completed" : "Failed");
-        emit scriptOperationFinished(m_activeScriptOp, success,
-                                     success ? QString("%1 finished successfully.").arg(m_activeScriptOp)
-                                             : QString("%1 exited with error code %2.").arg(m_activeScriptOp).arg(exitCode));
+        QString details;
+        if (success) {
+            details = QString("%1 finished successfully.").arg(op);
+        } else if (exitCode == 126 || exitCode == 127) {
+            details = QString("%1 cancelled: privilege authorization was dismissed or failed.").arg(op);
+        } else {
+            details = QString("%1 exited with error code %2.").arg(op).arg(exitCode);
+        }
+
+        emit scriptOperationProgress(op, success ? 100 : 0, success ? "Completed" : "Failed");
+        emit scriptOperationFinished(op, success, details);
 
         if (m_restartSessionAfterScript) {
             m_restartSessionAfterScript = false;
-            QTimer::singleShot(1000, this, &LinstackService::startSession);
+            emit waylandCompositorRestartRequested();
+            QTimer::singleShot(1200, this, &LinstackService::startSession);
         }
 
-        m_scriptProcess->deleteLater();
-        m_scriptProcess = nullptr;
+        if (proc) proc->deleteLater();
     });
 
     m_scriptProcess->start(executable, fullArgs);
@@ -1392,6 +1507,11 @@ void LinstackService::fetchGoogleDeviceId()
         return;
     }
 
+    if (m_sessionState != SessionState::Active && !isSessionRunning()) {
+        emit googleDeviceIdFetched(false, "LinStack session is currently stopped. Please start the Android session (with GApps installed) before fetching Google Device ID.");
+        return;
+    }
+
     m_deviceIdProcess = new QProcess(this);
     m_deviceIdProcess->setWorkingDirectory(m_scriptsPath);
 
@@ -1409,13 +1529,23 @@ void LinstackService::fetchGoogleDeviceId()
         fullArgs << scriptMain << "certified";
     }
 
+    connect(m_deviceIdProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError err) {
+        if (err == QProcess::FailedToStart && m_deviceIdProcess) {
+            QProcess *proc = m_deviceIdProcess;
+            m_deviceIdProcess = nullptr;
+            emit googleDeviceIdFetched(false, "Failed to start Device ID lookup process.");
+            proc->deleteLater();
+        }
+    });
+
     connect(m_deviceIdProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
             this, [this](int exitCode, QProcess::ExitStatus) {
-        QString out = QString::fromUtf8(m_deviceIdProcess->readAllStandardOutput()).trimmed();
-        QString err = QString::fromUtf8(m_deviceIdProcess->readAllStandardError()).trimmed();
+        QProcess *proc = m_deviceIdProcess;
+        QString out = proc ? QString::fromUtf8(proc->readAllStandardOutput()).trimmed() : QString();
+        QString err = proc ? QString::fromUtf8(proc->readAllStandardError()).trimmed() : QString();
 
-        m_deviceIdProcess->deleteLater();
         m_deviceIdProcess = nullptr;
+        if (proc) proc->deleteLater();
 
         if (exitCode == 0) {
             QString parsedId;
@@ -1425,11 +1555,14 @@ void LinstackService::fetchGoogleDeviceId()
                 if (line.startsWith("^") || line.contains("google.com/android/uncertified") || line.startsWith("Login")) {
                     continue;
                 }
-                bool allDigits = !line.isEmpty();
+                bool validHexOrNum = (line.length() >= 8);
                 for (QChar ch : line) {
-                    if (!ch.isDigit()) { allDigits = false; break; }
+                    if (!ch.isDigit() && !(ch >= 'a' && ch <= 'f') && !(ch >= 'A' && ch <= 'F')) {
+                        validHexOrNum = false;
+                        break;
+                    }
                 }
-                if (allDigits) {
+                if (validHexOrNum) {
                     parsedId = line;
                     break;
                 }
@@ -1439,6 +1572,8 @@ void LinstackService::fetchGoogleDeviceId()
             } else {
                 emit googleDeviceIdFetched(false, out.isEmpty() ? "Could not parse Google Device ID. Ensure GApps is installed and container is running." : out);
             }
+        } else if (exitCode == 126 || exitCode == 127) {
+            emit googleDeviceIdFetched(false, "Privilege authorization was cancelled or failed.");
         } else {
             QString msg = err.isEmpty() ? out : err;
             if (msg.isEmpty()) {

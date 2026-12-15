@@ -1111,6 +1111,8 @@ void AndroidCanvas::processCompositorMessages()
                     if (st.clientConnected && !m_remoteWaylandClientConnected) {
                         m_remoteWaylandClientConnected = true;
                         emit waylandClientConnected();
+                    } else if (!st.clientConnected && m_remoteWaylandClientConnected) {
+                        m_remoteWaylandClientConnected = false;
                     }
                     if (!st.surfaceMapped && m_hasFirstFrame) {
                         m_hasFirstFrame = false;
@@ -1216,6 +1218,11 @@ bool AndroidCanvas::terminateCompositorDaemon(int timeoutMs)
         linstack::ipc::sendIpcPacket(m_ipcFd, linstack::ipc::MsgType::Shutdown);
     }
     detachCompositorClient();
+    m_hasFirstFrame = false;
+    m_remoteWaylandClientConnected = false;
+    m_reconnectedActiveSession = false;
+    m_cachedFrameMode = CachedFrameMode::None;
+    update();
 
     auto isAliveCompositor = [](qint64 targetPid) -> bool {
         if (targetPid <= 1) return false;

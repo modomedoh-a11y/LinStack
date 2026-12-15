@@ -540,6 +540,13 @@ void MainWindow::setupUi()
         m_canvas->showToast(success ? QString("✔ %1").arg(msg) : QString("❌ Install Failed: %1").arg(msg), 4000);
     });
 
+    connect(m_service, &LinstackService::scriptOperationFinished, this, [this](const QString &op, bool success, const QString &details) {
+        if (op.startsWith(QStringLiteral("Apply Device Profile:"))) return;
+        if (m_canvas) {
+            m_canvas->showToast(success ? QString("✔ %1").arg(details) : QString("⚠ %1").arg(details), 4500);
+        }
+    });
+
     connect(m_service, &LinstackService::errorOccurred, this, [this](LinstackService::ServiceError err, const QString &msg, const QStringList &remediation) {
         Q_UNUSED(err);
         QString tip = remediation.isEmpty() ? "" : QString("\nRemediation: %1").arg(remediation.first());

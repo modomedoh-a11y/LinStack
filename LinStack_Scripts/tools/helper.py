@@ -1,5 +1,6 @@
 import gzip
 import os
+import pwd
 import re
 import platform
 import shutil
@@ -12,23 +13,35 @@ import hashlib
 from typing import Optional
 
 
+def get_invoking_user_home():
+    sudo_user = os.environ.get("SUDO_USER")
+    if sudo_user and sudo_user != "root":
+        try:
+            return pwd.getpwnam(sudo_user).pw_dir
+        except KeyError:
+            pass
+    pkexec_uid = os.environ.get("PKEXEC_UID")
+    if pkexec_uid:
+        try:
+            return pwd.getpwuid(int(pkexec_uid)).pw_dir
+        except (ValueError, KeyError):
+            pass
+    return os.path.expanduser("~")
+
+
 def get_download_dir():
-    download_loc = ""
-    if os.environ.get("XDG_CACHE_HOME", None) is None:
-        download_loc = os.path.join('/', "home", os.environ.get(
-            "SUDO_USER", os.environ["USER"]), ".cache", "linstack-script", "downloads"
-        )
+    xdg_cache = os.environ.get("XDG_CACHE_HOME", None)
+    if not xdg_cache or (os.geteuid() == 0 and xdg_cache.startswith("/root")):
+        download_loc = os.path.join(get_invoking_user_home(), ".cache", "linstack-script", "downloads")
     else:
-        download_loc = os.path.join(
-            os.environ["XDG_CACHE_HOME"], "linstack-script", "downloads"
-        )
+        download_loc = os.path.join(xdg_cache, "linstack-script", "downloads")
     if not os.path.exists(download_loc):
-        os.makedirs(download_loc)
+        os.makedirs(download_loc, exist_ok=True)
     return download_loc
 
 
 def get_data_dir():
-    return os.path.join('/', "home", os.environ.get("SUDO_USER", os.environ["USER"]), ".local", "share", "linstack", "data")
+    return os.path.join(get_invoking_user_home(), ".local", "share", "linstack", "data")
 
 
 def get_linstack_cmd():
@@ -39,24 +52,25 @@ def get_linstack_cmd():
             return [sys_py, env_bin]
         return [env_bin]
 
-    which_bin = shutil.which("linstack")
-    if which_bin:
-        return [which_bin]
-
     script_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     candidates = [
+        os.path.join(os.path.dirname(script_root), "LinStack", "LinStack_core", "linstack.py"),
+        os.path.join(script_root, "..", "LinStack", "LinStack_core", "linstack.py"),
         "/usr/local/bin/linstack",
         "/usr/bin/linstack",
         "/opt/linstack/LinStack_core/linstack.py",
-        os.path.join(os.path.dirname(script_root), "LinStack", "LinStack_core", "linstack.py"),
-        os.path.join(script_root, "..", "LinStack", "LinStack_core", "linstack.py"),
     ]
     for cand in candidates:
         if os.path.exists(cand):
-            if cand.endswith(".py"):
+            real_cand = os.path.realpath(cand)
+            if real_cand.endswith(".py") or cand.endswith(".py"):
                 sys_py = shutil.which("python3", path="/usr/bin:/usr/local/bin") or "python3"
                 return [sys_py, os.path.abspath(cand)]
             return [cand]
+
+    which_bin = shutil.which("linstack")
+    if which_bin:
+        return [which_bin]
 
     return ["linstack"]
 
@@ -78,6 +92,7 @@ def run(args: list, env: Optional[dict] = None, ignore: Optional[str] = None):
         raise subprocess.CalledProcessError(
             returncode=result.returncode,
             cmd=result.args,
+            output=result.stdout,
             stderr=result.stderr
         )
     return result
@@ -121,12 +136,14 @@ def shell(arg: str, env: Optional[str] = None):
     payload += arg + "\n"
 
     stdout_bytes, stderr_bytes = a.communicate(input=payload.encode("utf-8"))
-    if a.returncode != 0 and stderr_bytes:
-        err_str = stderr_bytes.decode("utf-8", errors="replace")
-        Logger.error(err_str)
+    if a.returncode != 0:
+        err_str = stderr_bytes.decode("utf-8", errors="replace").strip()
+        if err_str:
+            Logger.error(err_str)
         raise subprocess.CalledProcessError(
             returncode=a.returncode,
             cmd=a.args,
+            output=stdout_bytes,
             stderr=stderr_bytes
         )
     return stdout_bytes.decode("utf-8", errors="replace")
