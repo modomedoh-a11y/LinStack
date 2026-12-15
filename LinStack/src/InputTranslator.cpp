@@ -404,8 +404,8 @@ bool InputTranslator::handleMouseMove(int deltaX, int deltaY, const QPoint &glob
             mx = m_smartCastAccumX;
             my = m_smartCastAccumY;
         } else {
-            mx = globalPos.x() - cx;
-            my = globalPos.y() - cy;
+            mx = (globalPos.x() - cx) * m_activeSmartCastNode.sensitivity;
+            my = (globalPos.y() - cy) * m_activeSmartCastNode.sensitivity;
         }
 
         qreal dist = std::sqrt(mx * mx + my * my);

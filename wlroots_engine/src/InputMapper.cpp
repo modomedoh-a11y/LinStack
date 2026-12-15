@@ -83,10 +83,10 @@ void InputMapper::setupDefaultProfile() {
     m_dpad.centerX = 0.18f;
     m_dpad.centerY = 0.70f;
     m_dpad.radius = 0.08f;
-    m_dpad.scanUp = 25;
-    m_dpad.scanLeft = 38;
-    m_dpad.scanDown = 39;
-    m_dpad.scanRight = 40;
+    m_dpad.scanUp = 0;
+    m_dpad.scanLeft = 0;
+    m_dpad.scanDown = 0;
+    m_dpad.scanRight = 0;
     m_dpad.touchSlot = 0;
 
     m_aimNodes.clear();
@@ -899,8 +899,8 @@ bool InputMapper::handleMouseMove(int winX, int winY, float deltaX, float deltaY
             } else {
                 double ax, ay;
                 windowToAndroid(winX, winY, ax, ay);
-                mx = static_cast<float>(ax - cx);
-                my = static_cast<float>(ay - cy);
+                mx = static_cast<float>(ax - cx) * asc.cfg.sensitivity;
+                my = static_cast<float>(ay - cy) * asc.cfg.sensitivity;
             }
 
             float dist = std::sqrt(mx * mx + my * my);

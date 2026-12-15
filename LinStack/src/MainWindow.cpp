@@ -1067,6 +1067,19 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
                     return !saved.isEmpty() && QKeySequence::fromString(saved, QKeySequence::PortableText) == pressedSeq;
                 };
 
+                if (m_canvas && m_canvas->keymapperOverlay() &&
+                    m_canvas->keymapperOverlay()->switchToProfileByShortcut(pressedSeq)) {
+                    if (!m_sideToolBar->isKeymapperActive()) {
+                        m_sideToolBar->setKeymapperActive(true);
+                        handleKeymapperToggle(true);
+                    }
+                    return true;
+                }
+
+                if (m_canvas && m_canvas->keymapperOverlay() && m_canvas->keymapperOverlay()->switchToProfileByShortcut(pressedSeq)) {
+                    if (!m_sideToolBar->isKeymapperActive()) { m_sideToolBar->setKeymapperActive(true); handleKeymapperToggle(true); }
+                    return true;
+                }
                 if (matchesShortcut("keymapper_toggle", "Ctrl+Shift+M")) {
                     bool nextActive = !m_sideToolBar->isKeymapperActive();
                     m_sideToolBar->setKeymapperActive(nextActive);

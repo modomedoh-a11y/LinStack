@@ -101,6 +101,92 @@ static QString scanCodeToLabel(quint32 scanCode, int fallbackQtKey = 0)
     return QString("KEY_%1").arg(scanCode);
 }
 
+
+static QMap<QString, QString> globalAppShortcutsMap()
+{
+    QSettings s("LinStack", "LinStack");
+    struct Item { const char *id; const char *name; const char *def; };
+    const Item items[] = {
+        {"fullscreen",       "Toggle Fullscreen",          "F11"},
+        {"keymapper_toggle", "Enable / Disable Keymapper", "Ctrl+Shift+M"},
+        {"keymapper",        "Keymapper Editor Mode",      "Ctrl+Shift+K"},
+        {"aim_lock",         "Lock / Free Mouse Cursor",   "Ctrl+Alt"},
+        {"eco_mode",         "Toggle Eco Mode (1 FPS)",    "Ctrl+Shift+E"},
+        {"screenshot",       "Take Screenshot",            "Ctrl+Shift+S"},
+        {"volume",           "Volume Up / Down",           "Ctrl+Up"},
+        {"boss_key",         "Boss Key (Minimize/Hide)",   "Ctrl+Shift+H"}
+    };
+    QMap<QString, QString> out;
+    for (const auto &it : items) {
+        QString seq = s.value(QString("shortcuts/%1").arg(it.id), it.def).toString().trimmed();
+        if (!seq.isEmpty()) {
+            out.insert(QString::fromUtf8(it.name), seq);
+        }
+    }
+    return out;
+}
+
+QMap<QString, QString> KeymapperOverlay::allProfileShortcuts()
+{
+    QMap<QString, QString> result;
+    QString dirPath = QString("%1/.config/LinStack/keymaps/profiles").arg(QDir::homePath());
+    QDir dir(dirPath);
+    for (const QString &f : dir.entryList(QStringList() << "*.json", QDir::Files)) {
+        QFile file(dir.filePath(f));
+        if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+            file.close();
+            if (doc.isObject()) {
+                QString sc = doc.object()["shortcut"].toString().trimmed();
+                if (!sc.isEmpty()) {
+                    result.insert(QFileInfo(f).completeBaseName(), sc);
+                }
+            }
+        }
+    }
+    return result;
+}
+
+void KeymapperOverlay::clearProfileShortcut(const QString &profileName)
+{
+    QString path = QString("%1/.config/LinStack/keymaps/profiles/%2.json").arg(QDir::homePath(), profileName);
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) return;
+    QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+    file.close();
+    if (!doc.isObject()) return;
+    QJsonObject obj = doc.object();
+    obj["shortcut"] = "";
+    if (file.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
+        file.write(QJsonDocument(obj).toJson(QJsonDocument::Indented));
+        file.close();
+    }
+}
+
+bool KeymapperOverlay::switchToProfileByShortcut(const QKeySequence &seq)
+{
+    if (seq.isEmpty()) return false;
+    QMap<QString, QString> profMap = allProfileShortcuts();
+    for (auto it = profMap.constBegin(); it != profMap.constEnd(); ++it) {
+        QKeySequence pSeq = QKeySequence::fromString(it.value(), QKeySequence::PortableText);
+        if (!pSeq.isEmpty() && pSeq == seq) {
+            if (it.key() == m_currentProfileName) {
+                emit toastRequested(QString("🎯 Profile '%1' is already active").arg(m_currentProfileName));
+                return true;
+            }
+            if (m_mode == Mode::Edit) {
+                saveProfileByName(m_currentProfileName);
+            }
+            if (loadProfileByName(it.key())) {
+                refreshProfileList(it.key());
+                emit toastRequested(QString("🎯 Switched to Profile: %1 (%2)").arg(it.key(), it.value()));
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 KeymapperOverlay::KeymapperOverlay(QWidget *parent)
 : QWidget(parent)
 {
@@ -268,6 +354,8 @@ void KeymapperOverlay::createNewProfile()
     name.replace('/', '_').replace('\\', '_');
     resetToDefaultBinds();
     m_currentProfileName = name;
+    m_profileShortcut.clear();
+    if (m_btnProfShortcut) m_btnProfShortcut->setText("⌨ None");
     saveProfileByName(name);
     refreshProfileList(name);
     emit toastRequested(QString("✔ Created new profile: %1").arg(name));
@@ -283,6 +371,8 @@ void KeymapperOverlay::duplicateCurrentProfile()
 
     name.replace('/', '_').replace('\\', '_');
     m_currentProfileName = name;
+    m_profileShortcut.clear();
+    if (m_btnProfShortcut) m_btnProfShortcut->setText("⌨ None");
     saveProfileByName(name);
     refreshProfileList(name);
     emit toastRequested(QString("✔ Duplicated profile as: %1").arg(name));
@@ -418,6 +508,16 @@ void KeymapperOverlay::setupEditorUi()
     connect(m_btnDelProfile, &QPushButton::clicked, this, &KeymapperOverlay::deleteCurrentProfile);
     barLayout->addWidget(m_btnDelProfile);
 
+    m_btnProfShortcut = new QPushButton("⌨ None", m_editorBar);
+    m_btnProfShortcut->setToolTip("Set shortcut hotkey for this profile (Click then press keys, Backspace to clear)");
+    connect(m_btnProfShortcut, &QPushButton::clicked, this, [this]() {
+        m_capturingProfileShortcut = true;
+        m_btnProfShortcut->setText("⌨ Press keys...");
+        m_btnProfShortcut->setStyleSheet("background-color: rgba(0, 255, 102, 0.2); color: #00FF66; border: 1px solid #00FF66;");
+        setFocus(Qt::OtherFocusReason);
+    });
+    barLayout->addWidget(m_btnProfShortcut);
+
     auto *sep0 = new QFrame(m_editorBar);
     sep0->setFrameShape(QFrame::VLine);
     sep0->setStyleSheet("color: #1F2937; margin: 4px 2px;");
@@ -445,7 +545,7 @@ void KeymapperOverlay::setupEditorUi()
     opacitySaveTimer->setSingleShot(true);
     opacitySaveTimer->setInterval(400);
     connect(opacitySaveTimer, &QTimer::timeout, this, [this]() {
-        QSettings("LinStack", "Keymapper").setValue("overlayOpacity", m_opacity);
+        saveProfileByName(m_currentProfileName);
     });
     connect(m_opacitySlider, &QSlider::sliderPressed, this, [this]() {
         m_previewingOpacity = true;
@@ -454,7 +554,7 @@ void KeymapperOverlay::setupEditorUi()
     connect(m_opacitySlider, &QSlider::sliderReleased, this, [this, opacitySaveTimer]() {
         m_previewingOpacity = false;
         opacitySaveTimer->stop();
-        QSettings("LinStack", "Keymapper").setValue("overlayOpacity", m_opacity);
+        saveProfileByName(m_currentProfileName);
         update();
     });
     connect(m_opacitySlider, &QSlider::valueChanged, this, [this, opacitySaveTimer](int v) {
@@ -1474,6 +1574,9 @@ bool KeymapperOverlay::saveProfileByName(const QString &profileName)
     QJsonObject root;
     root["profile_name"] = name;
     root["format"]       = "relative_v3";
+    root["shortcut"]     = m_profileShortcut;
+    root["opacity"]      = m_opacity;
+    root["shortcut"]     = m_profileShortcut;
 
     QJsonArray controlsArray;
     for (const auto &node : m_nodes) {
@@ -1576,6 +1679,26 @@ bool KeymapperOverlay::loadProfileByName(const QString &profileName)
 
     QJsonObject root = doc.object();
     m_currentProfileName = name;
+    m_profileShortcut = root["shortcut"].toString().trimmed();
+    if (m_btnProfShortcut) {
+        m_btnProfShortcut->setText(m_profileShortcut.isEmpty() ? "⌨ None" : QString("⌨ %1").arg(m_profileShortcut));
+        m_btnProfShortcut->setStyleSheet("");
+    }
+    m_profileShortcut = root["shortcut"].toString().trimmed();
+    if (m_btnProfShortcut) {
+        m_btnProfShortcut->setText(m_profileShortcut.isEmpty() ? "⌨ None" : QString("⌨ %1").arg(m_profileShortcut));
+        m_btnProfShortcut->setStyleSheet("");
+    }
+    if (root.contains("opacity")) {
+        m_opacity = qBound(0.0, root["opacity"].toDouble(0.85), 1.0);
+    } else {
+        m_opacity = qBound(0.0, QSettings("LinStack", "Keymapper").value("overlayOpacity", 0.85).toDouble(), 1.0);
+    }
+    if (m_opacitySlider) {
+        m_opacitySlider->blockSignals(true);
+        m_opacitySlider->setValue(qRound(m_opacity * 100));
+        m_opacitySlider->blockSignals(false);
+    }
     QJsonArray controls = root["controls"].toArray();
     m_nodes.clear();
 
@@ -2094,6 +2217,112 @@ void KeymapperOverlay::keyPressEvent(QKeyEvent *event)
     }
 
     if (m_mode == Mode::Edit) {
+        if (m_capturingProfileShortcut) {
+            int k = event->key();
+            if (k == Qt::Key_Control || k == Qt::Key_Shift || k == Qt::Key_Alt ||
+                k == Qt::Key_AltGr || k == Qt::Key_Meta) {
+                event->accept();
+                return;
+            }
+            m_capturingProfileShortcut = false;
+            if (m_btnProfShortcut) m_btnProfShortcut->setStyleSheet("");
+
+            if (k == Qt::Key_Escape) {
+                if (m_btnProfShortcut) {
+                    m_btnProfShortcut->setText(m_profileShortcut.isEmpty() ? "⌨ None" : QString("⌨ %1").arg(m_profileShortcut));
+                }
+                event->accept();
+                return;
+            }
+
+            if (k == Qt::Key_Backspace || k == Qt::Key_Delete) {
+                m_profileShortcut.clear();
+                if (m_btnProfShortcut) m_btnProfShortcut->setText("⌨ None");
+                saveProfileByName(m_currentProfileName);
+                emit toastRequested(QString("Cleared shortcut for profile: %1").arg(m_currentProfileName));
+                event->accept();
+                return;
+            }
+
+            QKeyCombination combo(event->modifiers(), static_cast<Qt::Key>(k));
+            QKeySequence newSeq(combo);
+            QString seqStr = newSeq.toString(QKeySequence::PortableText);
+
+            if (!seqStr.isEmpty()) {
+                QString conflictDesc;
+                QString conflictType;
+                QString conflictKey;
+
+                QMap<QString, QString> globals = globalAppShortcutsMap();
+                for (auto it = globals.constBegin(); it != globals.constEnd(); ++it) {
+                    if (QKeySequence::fromString(it.value(), QKeySequence::PortableText) == newSeq) {
+                        conflictDesc = QString("App Shortcut: '%1'").arg(it.key());
+                        conflictType = "global";
+                        conflictKey = it.key();
+                        break;
+                    }
+                }
+
+                if (conflictDesc.isEmpty()) {
+                    QMap<QString, QString> profs = allProfileShortcuts();
+                    for (auto it = profs.constBegin(); it != profs.constEnd(); ++it) {
+                        if (it.key() != m_currentProfileName &&
+                            QKeySequence::fromString(it.value(), QKeySequence::PortableText) == newSeq) {
+                            conflictDesc = QString("Profile: '%1'").arg(it.key());
+                            conflictType = "profile";
+                            conflictKey = it.key();
+                            break;
+                        }
+                    }
+                }
+
+                if (!conflictDesc.isEmpty()) {
+                    QMessageBox warnBox(this);
+                    warnBox.setWindowTitle("Duplicate Shortcut Warning");
+                    warnBox.setIcon(QMessageBox::Warning);
+                    warnBox.setText(QString("⚠️ Shortcut '%1' is already assigned to:\n%2").arg(seqStr, conflictDesc));
+                    warnBox.setInformativeText("Do you want to reassign this shortcut here and clear the previous one?");
+                    warnBox.setStandardButtons(QMessageBox::Yes | QMessageBox::No);
+                    warnBox.setDefaultButton(QMessageBox::No);
+                    warnBox.setStyleSheet(Theme::cyberEmeraldStyleSheet());
+                    if (warnBox.exec() != QMessageBox::Yes) {
+                        if (m_btnProfShortcut) {
+                            m_btnProfShortcut->setText(m_profileShortcut.isEmpty() ? "⌨ None" : QString("⌨ %1").arg(m_profileShortcut));
+                        }
+                        event->accept();
+                        return;
+                    }
+                    if (conflictType == "profile") {
+                        clearProfileShortcut(conflictKey);
+                    } else if (conflictType == "global") {
+                        QSettings gs("LinStack", "LinStack");
+                        const struct { const char *id; const char *name; } mapIds[] = {
+                            {"fullscreen", "Toggle Fullscreen"},
+                            {"keymapper_toggle", "Enable / Disable Keymapper"},
+                            {"keymapper", "Keymapper Editor Mode"},
+                            {"aim_lock", "Lock / Free Mouse Cursor"},
+                            {"eco_mode", "Toggle Eco Mode (1 FPS)"},
+                            {"screenshot", "Take Screenshot"},
+                            {"volume", "Volume Up / Down"},
+                            {"boss_key", "Boss Key (Minimize/Hide)"}
+                        };
+                        for (const auto &m : mapIds) {
+                            if (QString::fromUtf8(m.name) == conflictKey) {
+                                gs.setValue(QString("shortcuts/%1").arg(m.id), "");
+                            }
+                        }
+                    }
+                }
+
+                m_profileShortcut = seqStr;
+                if (m_btnProfShortcut) m_btnProfShortcut->setText(QString("⌨ %1").arg(seqStr));
+                saveProfileByName(m_currentProfileName);
+                emit toastRequested(QString("✔ Assigned shortcut '%1' to profile: %2").arg(seqStr, m_currentProfileName));
+            }
+            event->accept();
+            return;
+        }
+
         if (event->key() == Qt::Key_Delete || event->key() == Qt::Key_Backspace) {
             removeSelectedNode();
             event->accept();

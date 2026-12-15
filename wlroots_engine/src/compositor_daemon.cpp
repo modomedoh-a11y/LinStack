@@ -477,6 +477,10 @@ private:
         m_inputMapper->clearExtraNodes();
 
         DpadConfig dp{};
+        dp.scanUp = 0;
+        dp.scanDown = 0;
+        dp.scanLeft = 0;
+        dp.scanRight = 0;
         if (hdr.dpadPresent) {
             dp.centerX = hdr.dpadCenterX;
             dp.centerY = hdr.dpadCenterY;

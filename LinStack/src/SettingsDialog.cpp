@@ -12,6 +12,8 @@
 #include "LinstackService.h"
 #include "Theme.h"
 #include "Logger.h"
+#include "KeymapperOverlay.h"
+#include "KeymapperOverlay.h"
 
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -54,6 +56,7 @@ public:
 
     QString keyId() const { return m_id; }
     QString sequence() const { return m_savedSeq; }
+    void clearShortcut() { m_savedSeq.clear(); setText("None"); }
 
 protected:
     void keyPressEvent(QKeyEvent *e) override {
@@ -75,10 +78,84 @@ protected:
         }
 
         QKeyCombination combo(e->modifiers(), static_cast<Qt::Key>(key));
-        QString seqStr = QKeySequence(combo).toString(QKeySequence::PortableText);
+        QKeySequence newSeq(combo);
+        QString seqStr = newSeq.toString(QKeySequence::PortableText);
         if (!seqStr.isEmpty()) {
+            QSettings s("LinStack", "LinStack");
+            QString conflictDesc;
+            QString conflictProfile;
+
+            struct ShortcutMeta { const char *id; const char *label; const char *def; };
+            const ShortcutMeta allMeta[] = {
+                {"fullscreen",       "Toggle Fullscreen",          "F11"},
+                {"keymapper_toggle", "Enable / Disable Keymapper", "Ctrl+Shift+M"},
+                {"keymapper",        "Keymapper Editor Mode",      "Ctrl+Shift+K"},
+                {"aim_lock",         "Lock / Free Mouse Cursor",   "Ctrl+Alt"},
+                {"eco_mode",         "Toggle Eco Mode (1 FPS)",    "Ctrl+Shift+E"},
+                {"screenshot",       "Take Screenshot",            "Ctrl+Shift+S"},
+                {"volume",           "Volume Up / Down",           "Ctrl+Up"},
+                {"boss_key",         "Boss Key (Minimize/Hide)",   "Ctrl+Shift+H"}
+            };
+
+            for (const auto &meta : allMeta) {
+                if (QString::fromUtf8(meta.id) == m_id) continue;
+                QString existing = s.value(QString("shortcuts/%1").arg(meta.id), meta.def).toString().trimmed();
+                if (!existing.isEmpty() && QKeySequence::fromString(existing, QKeySequence::PortableText) == newSeq) {
+                    conflictDesc = QString("App Shortcut: '%1'").arg(meta.label);
+                    break;
+                }
+            }
+
+            if (conflictDesc.isEmpty()) {
+                QMap<QString, QString> profs = KeymapperOverlay::allProfileShortcuts();
+                for (auto it = profs.constBegin(); it != profs.constEnd(); ++it) {
+                    if (QKeySequence::fromString(it.value(), QKeySequence::PortableText) == newSeq) {
+                        conflictDesc = QString("Keymap Profile: '%1'").arg(it.key());
+                        conflictProfile = it.key();
+                        break;
+                    }
+                }
+            }
+
+            if (!conflictDesc.isEmpty()) {
+                m_listening = false;
+                QMessageBox warnBox(this);
+                warnBox.setWindowTitle("Duplicate Shortcut Warning");
+                warnBox.setIcon(QMessageBox::Warning);
+                warnBox.setText(QString("⚠️ Shortcut '%1' is already assigned to:\n%2").arg(seqStr, conflictDesc));
+                warnBox.setInformativeText("Do you want to assign it here and remove it from the previous action?");
+                warnBox.setStandardButtons(QMessageBox::Yes | QMessageBox::No);
+                warnBox.setDefaultButton(QMessageBox::No);
+                warnBox.setStyleSheet(Theme::cyberEmeraldStyleSheet());
+                if (warnBox.exec() != QMessageBox::Yes) {
+                    stopListening(m_savedSeq);
+                    return;
+                }
+                if (!conflictProfile.isEmpty()) {
+                    KeymapperOverlay::clearProfileShortcut(conflictProfile);
+                } else {
+                    for (const auto &meta : allMeta) {
+                        if (QString::fromUtf8(meta.id) != m_id) {
+                            QString existing = s.value(QString("shortcuts/%1").arg(meta.id), meta.def).toString().trimmed();
+                            if (!existing.isEmpty() && QKeySequence::fromString(existing, QKeySequence::PortableText) == newSeq) {
+                                s.setValue(QString("shortcuts/%1").arg(meta.id), "");
+                                if (QWidget *tbl = parentWidget() ? parentWidget()->parentWidget() : nullptr) {
+                                    for (QPushButton *pb : tbl->findChildren<QPushButton*>()) {
+                                        KeyCaptureButton *btn = dynamic_cast<KeyCaptureButton*>(pb);
+                                        if (!btn) continue;
+                                        if (btn != this && btn->keyId() == QString::fromUtf8(meta.id)) {
+                                            btn->clearShortcut();
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             m_savedSeq = seqStr;
-            QSettings("LinStack", "LinStack").setValue("shortcuts/" + m_id, m_savedSeq);
+            s.setValue("shortcuts/" + m_id, m_savedSeq);
         }
         stopListening(m_savedSeq);
     }

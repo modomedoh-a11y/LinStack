@@ -76,6 +76,10 @@ public:
     void exportProfileToFile();
     void importProfileFromFile();
     void resetToDefaultBinds();
+    QString profileShortcut() const { return m_profileShortcut; }
+    bool switchToProfileByShortcut(const QKeySequence &seq);
+    static QMap<QString, QString> allProfileShortcuts();
+    static void clearProfileShortcut(const QString &profileName);
 
     // Node management
     void addNode(const KeyBindingNode &node);
@@ -88,6 +92,7 @@ signals:
     void toastRequested(const QString &message);
     void aimLockAnchorChanged(bool active, QPointF normPos);
     void profileNodesSynced();
+    void profileShortcutChanged(const QString &profileName, const QString &shortcut);
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -116,6 +121,8 @@ private:
     qreal m_opacity = 0.85;
     QString m_appId = "default";
     QString m_currentProfileName = "Default";
+    QString m_profileShortcut;
+    bool    m_capturingProfileShortcut = false;
 
     UInputTouchBridge *m_bridge = nullptr;
     InputTranslator   *m_translator = nullptr;
@@ -162,6 +169,7 @@ private:
     QPushButton *m_btnNewProfile    = nullptr;
     QPushButton *m_btnDupProfile    = nullptr;
     QPushButton *m_btnDelProfile    = nullptr;
+    QPushButton *m_btnProfShortcut  = nullptr;
     QPushButton *m_btnExport        = nullptr;
     QPushButton *m_btnImport        = nullptr;
     QSlider     *m_opacitySlider    = nullptr;
