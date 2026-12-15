@@ -438,7 +438,6 @@ void MainWindow::setupUi()
                 PathResolver::startDetachedLinstack(QStringList() << "prop" << "set" << "persist.linstack.height" << heightStr);
                 PathResolver::startDetachedLinstack(QStringList() << "prop" << "set" << "persist.waydroid.width" << widthStr);
                 PathResolver::startDetachedLinstack(QStringList() << "prop" << "set" << "persist.waydroid.height" << heightStr);
-                applyAndroidDpiProperties(resolveConfiguredDpi());
 
                 if (!m_pendingLaunchPackage.isEmpty()) {
                     QString pkg = m_pendingLaunchPackage;
@@ -463,8 +462,6 @@ void MainWindow::setupUi()
 
     // Detect configured resolution & DPI before booting container session
     QSize androidRes = resolveConfiguredResolution(QGuiApplication::primaryScreen());
-    int configuredDpi = resolveConfiguredDpi();
-    qputenv("GRID_UNIT_PX", QByteArray::number(qMax(1, qRound(configuredDpi / 20.0))));
 
     // Primary input relies on decoupled linstack-compositor; uinput is secondary via Advanced settings
     bool useUInput = QSettings("LinStack", "LinStack").value("advanced/uinput_bridge_enabled", false).toBool();
@@ -1010,7 +1007,10 @@ void MainWindow::handleSettings()
                 PathResolver::startDetachedLinstack(QStringList() << "prop" << "set" << "persist.waydroid.width" << wStr);
                 PathResolver::startDetachedLinstack(QStringList() << "prop" << "set" << "persist.waydroid.height" << hStr);
                 int targetDpi = m_settingsDialog->dpi();
-                applyAndroidDpiProperties(targetDpi);
+                if (m_settingsDialog->property("dpi_modified").toBool()) {
+                    applyAndroidDpiProperties(targetDpi);
+                    m_settingsDialog->setProperty("dpi_modified", false);
+                }
                 m_canvas->showToast(QString("🖥 Display set to %1x%2 @ %3 DPI").arg(wStr, hStr).arg(targetDpi), 4000);
             }
         });

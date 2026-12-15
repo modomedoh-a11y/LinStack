@@ -155,7 +155,7 @@ AndroidCanvas::AndroidCanvas(QWidget *parent)
     {
         QSettings s("LinStack", "LinStack");
         m_showFpsOverlay = s.value("perf/show_fps", true).toBool();
-        m_fpsOverlayScale = qBound(70, s.value("perf/fps_scale", 100).toInt(), 180);
+        m_fpsOverlayScale = qBound(70, s.value("perf/fps_scale", 100).toInt(), 300);
         m_fpsUpdateIntervalMs = qBound(250, s.value("perf/fps_interval_ms", 500).toInt(), 2000);
     }
     setupUi();
@@ -528,7 +528,7 @@ void AndroidCanvas::setOrientation(Orientation orientation)
 void AndroidCanvas::setFpsOverlaySettings(bool show, int scalePercent, int intervalMs)
 {
     m_showFpsOverlay = show;
-    m_fpsOverlayScale = qBound(70, scalePercent, 180);
+    m_fpsOverlayScale = qBound(70, scalePercent, 300);
     m_fpsUpdateIntervalMs = qBound(250, intervalMs, 2000);
     if (m_ipcFd >= 0) {
         linstack::ipc::FpsIntervalPayload fp{};
@@ -892,7 +892,7 @@ void AndroidCanvas::paintEvent(QPaintEvent *event)
 
     const bool isFullscreen = (window() && window()->isFullScreen());
     if (m_hasFirstFrame && m_showFpsOverlay && isFullscreen) {
-        const qreal sc = qBound(0.7, m_fpsOverlayScale / 100.0, 1.8);
+        const qreal sc = qBound(0.7, m_fpsOverlayScale / 100.0, 3.0);
         const QRect &vp = m_viewportRect.isValid() ? m_viewportRect : rect();
 
         QFont f = p.font();
@@ -973,7 +973,7 @@ bool AndroidCanvas::tryConnectCompositorSocket()
         settings.setValue("perf/fps", defaultFps);
     }
     hello.targetFps = static_cast<uint32_t>(qBound(15, settings.value("perf/fps", 60).toInt(), 240));
-    hello.densityDpi = static_cast<uint32_t>(qMax(120, settings.value("display/dpi", 160).toInt()));
+    hello.densityDpi = 0;
     hello.keymapperVisible = isKeymapperVisible() ? 1 : 0;
     hello.preferShm = 0;
 
@@ -1140,6 +1140,21 @@ void AndroidCanvas::processCompositorMessages()
                             showToast("LinStack Android — First Frame Received!", 3000);
                         }
                     }
+                    if (!m_fpsTimer.isValid()) {
+                        m_fpsTimer.start();
+                        m_fpsFrameCounter = 0;
+                    }
+                    m_fpsFrameCounter++;
+                    const qint64 elapsedMs = m_fpsTimer.elapsed();
+                    if (elapsedMs >= m_fpsUpdateIntervalMs) {
+                        const int realFps = qRound((m_fpsFrameCounter * 1000.0) / qMax<qint64>(1, elapsedMs));
+                        m_fpsFrameCounter = 0;
+                        m_fpsTimer.restart();
+                        if (m_currentAndroidFps != realFps) {
+                            m_currentAndroidFps = realFps;
+                            emit androidFpsUpdated(m_currentAndroidFps);
+                        }
+                    }
                     update();
                 }
                 break;
@@ -1148,10 +1163,15 @@ void AndroidCanvas::processCompositorMessages()
                 if (msg.payload.size() >= sizeof(linstack::ipc::InputStatePayload)) {
                     linstack::ipc::InputStatePayload is{};
                     std::memcpy(&is, msg.payload.data(), sizeof(is));
-                    if (m_currentAndroidFps != static_cast<int>(is.androidFps)) {
-                        m_currentAndroidFps = static_cast<int>(is.androidFps);
-                        emit androidFpsUpdated(m_currentAndroidFps);
-                        if (m_showFpsOverlay) update();
+                    if (m_fpsTimer.isValid() && m_fpsTimer.elapsed() > (m_fpsUpdateIntervalMs + 250)) {
+                        const int staleFps = qRound((m_fpsFrameCounter * 1000.0) / qMax<qint64>(1, m_fpsTimer.elapsed()));
+                        m_fpsFrameCounter = 0;
+                        m_fpsTimer.restart();
+                        if (m_currentAndroidFps != staleFps) {
+                            m_currentAndroidFps = staleFps;
+                            emit androidFpsUpdated(m_currentAndroidFps);
+                            if (m_showFpsOverlay) update();
+                        }
                     }
                     m_remoteSmartCasting = (is.smartCasting != 0);
                     const bool nowLocked = (is.aimLocked != 0);
@@ -1281,7 +1301,7 @@ void AndroidCanvas::sendGeometryToCompositor()
     g.vpH = m_viewportRect.height();
     g.androidW = qMax(1, arW);
     g.androidH = qMax(1, arH);
-    g.densityDpi = qMax(120, QSettings("LinStack", "LinStack").value("display/dpi", 160).toInt());
+    g.densityDpi = 0;
     QScreen *scr = (window() && window()->screen()) ? window()->screen() : QGuiApplication::primaryScreen();
     int physScreenH = (scr && scr->size().height() > 0) ? qRound(scr->size().height() * scr->devicePixelRatio()) : 1080;
     g.screenH = qMax(1, physScreenH);

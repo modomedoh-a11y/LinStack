@@ -175,8 +175,8 @@ def make_prop(args, cfg, full_props_path):
     if which("linstack-sensord") is None:
         props.append("linstack.stub_sensors_hal=1")
         props.append("waydroid.stub_sensors_hal=1")
-    dpi = cfg["lcd_density"]
-    if dpi != "0":
+    dpi = cfg.get("lcd_density", "0")
+    if dpi and dpi != "0":
         props.append("ro.sf.lcd_density=" + dpi)
 
     with open(full_props_path, "w") as f:

@@ -601,9 +601,9 @@ QWidget *SettingsDialog::createPerformanceTab()
     auto *scaleRow = new QHBoxLayout();
     auto *lblScale = new QLabel("HUD Size:", hudGroup);
     lblScale->setStyleSheet("color: #9CA3AF; font-size: 12px;");
-    int savedScale = qBound(70, s.value("perf/fps_scale", 100).toInt(), 180);
+    int savedScale = qBound(70, s.value("perf/fps_scale", 100).toInt(), 300);
     m_sliderFpsScale = new QSlider(Qt::Horizontal, hudGroup);
-    m_sliderFpsScale->setRange(70, 180);
+    m_sliderFpsScale->setRange(70, 300);
     m_sliderFpsScale->setSingleStep(5);
     m_sliderFpsScale->setValue(savedScale);
     m_sliderFpsScale->setEnabled(m_checkShowFps->isChecked());
@@ -816,9 +816,13 @@ QWidget *SettingsDialog::createDisplayTab()
 
     m_customDpiWidget->setVisible(m_comboDpi->currentText() == "Custom");
     connect(m_comboDpi, &QComboBox::currentTextChanged, this, [this](const QString &text) {
+        setProperty("dpi_modified", true);
         if (m_customDpiWidget) {
             m_customDpiWidget->setVisible(text == "Custom");
         }
+    });
+    connect(m_spinCustomDpi, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) {
+        setProperty("dpi_modified", true);
     });
 
     layout->addWidget(dpiGroup);

@@ -18,6 +18,7 @@
 #include <QPushButton>
 #include <QWindow>
 #include <QTimer>
+#include <QElapsedTimer>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QMap>
@@ -230,6 +231,8 @@ private:
     bool m_simulatedActive = true;
     bool m_hasFirstFrame = false;
     int m_currentAndroidFps = 0;
+    QElapsedTimer m_fpsTimer;
+    int m_fpsFrameCounter = 0;
     bool m_showFpsOverlay = true;
     int m_fpsOverlayScale = 100;
     int m_fpsUpdateIntervalMs = 500;
