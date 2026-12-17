@@ -482,6 +482,7 @@ void SettingsDialog::setupUi()
         s.setValue("preferences/show_toasts", m_checkShowToasts->isChecked());
         s.setValue("preferences/remember_geometry", m_checkRememberGeometry->isChecked());
         s.setValue("preferences/close_behavior", closeBehavior());
+        s.setValue("preferences/scroll_swipe_sens", scrollSwipeSensitivity());
 
         // 6. Phone Profile
         s.setValue("phone/profile", deviceProfile());
@@ -977,6 +978,39 @@ QWidget *SettingsDialog::createPreferencesTab()
     closeLayout->addRow(closeDesc);
 
     layout->addWidget(closeGroup);
+
+    auto *scrollGroup = new QGroupBox("Mouse Wheel Scroll-to-Swipe", tab);
+    scrollGroup->setStyleSheet("QGroupBox { color: #10B981; font-weight: 700; border: 1px solid #1F2937; border-radius: 6px; margin-top: 6px; padding-top: 14px; }");
+    auto *scrollLayout = new QVBoxLayout(scrollGroup);
+    scrollLayout->setSpacing(8);
+
+    auto *scrollDesc = new QLabel("Converts mouse wheel scrolling into a smooth touch swipe at the cursor position.", scrollGroup);
+    scrollDesc->setWordWrap(true);
+    scrollDesc->setStyleSheet("color: #9CA3AF; font-size: 11px;");
+    scrollLayout->addWidget(scrollDesc);
+
+    auto *scrollRow = new QHBoxLayout();
+    auto *lblScroll = new QLabel("Swipe Distance Sensitivity:", scrollGroup);
+    lblScroll->setStyleSheet("color: #E5E7EB; font-size: 12px;");
+
+    int savedScrollSens = qBound(20, s.value("preferences/scroll_swipe_sens", 100).toInt(), 400);
+    m_sliderScrollSens = new QSlider(Qt::Horizontal, scrollGroup);
+    m_sliderScrollSens->setRange(20, 400);
+    m_sliderScrollSens->setSingleStep(10);
+    m_sliderScrollSens->setValue(savedScrollSens);
+
+    m_lblScrollSensVal = new QLabel(QString("%1%").arg(savedScrollSens), scrollGroup);
+    m_lblScrollSensVal->setStyleSheet("color: #00FF66; font-weight: 700; font-family: monospace; min-width: 50px;");
+    connect(m_sliderScrollSens, &QSlider::valueChanged, this, [this](int val) {
+        m_lblScrollSensVal->setText(QString("%1%").arg(val));
+    });
+
+    scrollRow->addWidget(lblScroll);
+    scrollRow->addWidget(m_sliderScrollSens);
+    scrollRow->addWidget(m_lblScrollSensVal);
+    scrollLayout->addLayout(scrollRow);
+
+    layout->addWidget(scrollGroup);
     layout->addStretch(1);
     return tab;
 }
@@ -1734,6 +1768,11 @@ bool SettingsDialog::confirmExitEnabled() const
 int SettingsDialog::closeBehavior() const
 {
     return m_comboCloseBehavior ? qBound(0, m_comboCloseBehavior->currentIndex(), 2) : 1;
+}
+
+int SettingsDialog::scrollSwipeSensitivity() const
+{
+    return m_sliderScrollSens ? m_sliderScrollSens->value() : 100;
 }
 
 void SettingsDialog::paintEvent(QPaintEvent *event)

@@ -55,6 +55,7 @@ public:
     bool    isSwiftShaderEnabled() const;
     bool    confirmExitEnabled() const;
     int     closeBehavior()      const;
+    int     scrollSwipeSensitivity() const;
 
 signals:
     void settingsApplied();
@@ -125,6 +126,8 @@ private:
     QCheckBox *m_checkShowToasts       = nullptr;
     QCheckBox *m_checkRememberGeometry = nullptr;
     QComboBox *m_comboCloseBehavior    = nullptr;
+    QSlider   *m_sliderScrollSens      = nullptr;
+    QLabel    *m_lblScrollSensVal      = nullptr;
 
     // 6. Phone Profile
     QComboBox *m_comboPhoneProfile = nullptr;

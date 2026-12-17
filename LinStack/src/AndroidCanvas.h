@@ -211,6 +211,15 @@ private:
     bool m_remoteSmartCasting = false;
     bool m_leftMouseDown = false;
 
+    // Smooth Wheel Scroll-to-Swipe state
+    QTimer *m_scrollSwipeTimer = nullptr;
+    bool    m_scrollSwipeActive = false;
+    QPointF m_scrollStartPos;
+    QPointF m_scrollCurrentPos;
+    QPointF m_scrollTargetPos;
+    qint64  m_scrollStartMs = 0;
+    int     m_scrollDurationMs = 260;
+
     QStackedWidget *m_stack = nullptr;
     QWidget *m_homeWidget = nullptr;
     QWidget *m_appsGridContainer = nullptr;

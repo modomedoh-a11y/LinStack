@@ -386,6 +386,7 @@ void InputMapper::cancelMacroPressSequences(const std::string &nodeId, uint32_t 
     if (anyUp && m_seat) {
         wlr_bridge_seat_touch_notify_frame(m_seat);
     }
+
 }
 
 void InputMapper::updateDpad(struct wlr_surface *surface) {

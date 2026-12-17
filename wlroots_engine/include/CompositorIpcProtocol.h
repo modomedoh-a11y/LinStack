@@ -46,6 +46,7 @@ enum class MsgType : uint32_t {
     Shutdown = 12,
     SetEcoMode = 13,
     SetFpsInterval = 14,
+    ScrollEvent = 15,
 
     // Daemon -> Client
     DaemonHello = 101,
@@ -194,6 +195,14 @@ struct EcoModePayload {
 
 struct FpsIntervalPayload {
     uint32_t intervalMs;
+};
+
+struct ScrollEventPayload {
+    int32_t x;
+    int32_t y;
+    float deltaX;
+    float deltaY;
+    float sensitivity;
 };
 
 struct ProfileHeaderPayload {

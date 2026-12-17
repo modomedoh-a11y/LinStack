@@ -949,7 +949,7 @@ private:
                 m_lastFpsCalcUs = nowUs;
                 sendInputStateIfChanged(true);
             }
-            if (m_clientFd >= 0 && (nowUs - lastTickUs) >= 10000) {
+            if ((nowUs - lastTickUs) >= 8000) {
                 lastTickUs = nowUs;
                 struct wlr_surface *renderSurf = m_compositor->getRenderableSurface();
                 if (m_inputMapper && renderSurf) {

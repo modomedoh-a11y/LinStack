@@ -19,6 +19,7 @@
 #include <QMimeData>
 #include <QFileInfo>
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QProcess>
 #include <QRect>
 #include <QStandardPaths>
@@ -226,6 +227,36 @@ void AndroidCanvas::setupUi()
         "}"
     );
     m_toastLabel->hide();
+
+    m_scrollSwipeTimer = new QTimer(this);
+    m_scrollSwipeTimer->setInterval(10);
+    connect(m_scrollSwipeTimer, &QTimer::timeout, this, [this]() {
+        if (!m_scrollSwipeActive) {
+            m_scrollSwipeTimer->stop();
+            return;
+        }
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        const qint64 elapsed = qMax<qint64>(0, now - m_scrollStartMs);
+        const double t = qBound(0.0, static_cast<double>(elapsed) / static_cast<double>(m_scrollDurationMs), 1.0);
+        // Smooth cubic ease-out curve
+        const double ease = 1.0 - std::pow(1.0 - t, 3.0);
+
+        m_scrollCurrentPos = m_scrollStartPos + (m_scrollTargetPos - m_scrollStartPos) * ease;
+        const int curX = qRound(m_scrollCurrentPos.x());
+        const int curY = qRound(m_scrollCurrentPos.y());
+
+        if (m_ipcFd >= 0) {
+            sendMouseEventToCompositor(linstack::ipc::MOUSE_MOVE, 0, curX, curY, 0.0f, 0.0f);
+        }
+
+        if (t >= 1.0) {
+            m_scrollSwipeTimer->stop();
+            m_scrollSwipeActive = false;
+            if (m_ipcFd >= 0) {
+                sendMouseEventToCompositor(linstack::ipc::MOUSE_UP, 1, curX, curY, 0.0f, 0.0f);
+            }
+        }
+    });
 
     m_toastTimer = new QTimer(this);
     m_toastTimer->setSingleShot(true);
@@ -1838,9 +1869,101 @@ void AndroidCanvas::mouseReleaseEvent(QMouseEvent *event)
 }
 
 void AndroidCanvas::wheelEvent(QWheelEvent *event)
-
 {
-    QOpenGLWidget::wheelEvent(event);
+    if (m_ipcFd < 0 || m_leftMouseDown) {
+        QOpenGLWidget::wheelEvent(event);
+        return;
+    }
+
+    QPoint numDegrees = event->angleDelta();
+    double dx = 0.0;
+    double dy = 0.0;
+
+    if (!numDegrees.isNull()) {
+        dx = static_cast<double>(numDegrees.x()) / 120.0;
+        dy = static_cast<double>(numDegrees.y()) / 120.0;
+    } else if (!event->pixelDelta().isNull()) {
+        dx = static_cast<double>(event->pixelDelta().x()) / 50.0;
+        dy = static_cast<double>(event->pixelDelta().y()) / 50.0;
+    }
+
+    if (dx == 0.0 && dy == 0.0) {
+        QOpenGLWidget::wheelEvent(event);
+        return;
+    }
+
+    const QRect vp = m_viewportRect.isValid() ? m_viewportRect : rect();
+    if (vp.width() <= 20 || vp.height() <= 20) {
+        QOpenGLWidget::wheelEvent(event);
+        return;
+    }
+
+    const int sensPct = qBound(20, QSettings("LinStack", "LinStack").value("preferences/scroll_swipe_sens", 100).toInt(), 400);
+    const double sensitivity = static_cast<double>(sensPct) / 100.0;
+
+    // 14% of viewport height per wheel notch scaled by sensitivity (gentle & natural)
+    const double stepPxY = static_cast<double>(vp.height()) * 0.14 * sensitivity;
+    const double stepPxX = static_cast<double>(vp.width()) * 0.14 * sensitivity;
+
+    const double moveX = dx * stepPxX;
+    const double moveY = dy * stepPxY;
+
+    const double minX = static_cast<double>(vp.left() + 8);
+    const double maxX = static_cast<double>(vp.right() - 8);
+    const double minY = static_cast<double>(vp.top() + 8);
+    const double maxY = static_cast<double>(vp.bottom() - 8);
+
+    const double cursorX = qBound(minX + 12.0, event->position().x(), maxX - 12.0);
+    const double cursorY = qBound(minY + 12.0, event->position().y(), maxY - 12.0);
+
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    m_scrollDurationMs = 260;
+
+    if (!m_scrollSwipeActive) {
+        sendGeometryToCompositor();
+        m_scrollSwipeActive = true;
+        m_scrollStartPos = QPointF(cursorX, cursorY);
+        m_scrollTargetPos = QPointF(
+            qBound(minX, cursorX + moveX, maxX),
+            qBound(minY, cursorY + moveY, maxY)
+        );
+        // Initial small move (18%) so Android breaks TouchSlop immediately
+        m_scrollCurrentPos = m_scrollStartPos + (m_scrollTargetPos - m_scrollStartPos) * 0.18;
+        m_scrollStartMs = now;
+
+        sendMouseEventToCompositor(linstack::ipc::MOUSE_DOWN, 1, qRound(cursorX), qRound(cursorY), 0.0f, 0.0f);
+        sendMouseEventToCompositor(linstack::ipc::MOUSE_MOVE, 0, qRound(m_scrollCurrentPos.x()), qRound(m_scrollCurrentPos.y()), 0.0f, 0.0f);
+        m_scrollSwipeTimer->start();
+    } else {
+        const double nextX = m_scrollTargetPos.x() + moveX;
+        const double nextY = m_scrollTargetPos.y() + moveY;
+
+        if (nextY <= minY || nextY >= maxY || nextX <= minX || nextX >= maxX) {
+            // Reached viewport edge: lift cleanly and start a new swipe at cursor
+            sendMouseEventToCompositor(linstack::ipc::MOUSE_UP, 1, qRound(m_scrollCurrentPos.x()), qRound(m_scrollCurrentPos.y()), 0.0f, 0.0f);
+
+            m_scrollStartPos = QPointF(cursorX, cursorY);
+            m_scrollTargetPos = QPointF(
+                qBound(minX, cursorX + moveX, maxX),
+                qBound(minY, cursorY + moveY, maxY)
+            );
+            m_scrollCurrentPos = m_scrollStartPos + (m_scrollTargetPos - m_scrollStartPos) * 0.18;
+            m_scrollStartMs = now;
+
+            sendMouseEventToCompositor(linstack::ipc::MOUSE_DOWN, 1, qRound(cursorX), qRound(cursorY), 0.0f, 0.0f);
+            sendMouseEventToCompositor(linstack::ipc::MOUSE_MOVE, 0, qRound(m_scrollCurrentPos.x()), qRound(m_scrollCurrentPos.y()), 0.0f, 0.0f);
+        } else {
+            // Smoothly extend current swipe without lifting
+            m_scrollStartPos = m_scrollCurrentPos;
+            m_scrollTargetPos = QPointF(nextX, nextY);
+            m_scrollStartMs = now;
+        }
+        if (!m_scrollSwipeTimer->isActive()) {
+            m_scrollSwipeTimer->start();
+        }
+    }
+
+    event->accept();
 }
 
 void AndroidCanvas::keyPressEvent(QKeyEvent *event)
