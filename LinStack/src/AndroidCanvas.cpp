@@ -167,9 +167,15 @@ AndroidCanvas::AndroidCanvas(QWidget *parent)
 AndroidCanvas::~AndroidCanvas()
 {
     releaseEmbeddedWindow();
-    makeCurrent();
-    cleanupGlResources();
-    doneCurrent();
+    if (isValid() && context() && context()->isValid()) {
+        makeCurrent();
+        cleanupGlResources();
+        doneCurrent();
+    } else {
+        m_cachedEglImage = nullptr;
+        m_cachedEglDpy = nullptr;
+        m_surfaceRenderer.reset();
+    }
     m_pendingFrame.clear();
     detachCompositorClient();
 }
@@ -1006,7 +1012,9 @@ bool AndroidCanvas::tryConnectCompositorSocket()
     hello.targetFps = static_cast<uint32_t>(qBound(15, settings.value("perf/fps", 60).toInt(), 240));
     hello.densityDpi = 0;
     hello.keymapperVisible = isKeymapperVisible() ? 1 : 0;
-    hello.preferShm = 0;
+    const bool forceSw = settings.value("advanced/swiftshader", false).toBool();
+    const bool directDma = settings.value("advanced/direct_dmabuf", true).toBool();
+    hello.preferShm = (forceSw || !directDma) ? 1 : 0;
 
     if (!linstack::ipc::sendIpcPacket(m_ipcFd, linstack::ipc::MsgType::ClientHello, &hello, sizeof(hello))) {
         detachCompositorClient();
@@ -1052,6 +1060,17 @@ void AndroidCanvas::initWaylandCompositor()
         const QString logPath = PathResolver::userStateDir() + QString("/compositor-%1.log").arg(m_instanceId);
 
         QProcess proc;
+        QProcessEnvironment compEnv = QProcessEnvironment::systemEnvironment();
+        QSettings uiSettings("LinStack", "LinStack");
+        if (uiSettings.value("advanced/swiftshader", false).toBool()) {
+            compEnv.insert("LINSTACK_FORCE_SW", "1");
+            compEnv.insert("LIBGL_ALWAYS_SOFTWARE", "1");
+        }
+        QString customDrm = uiSettings.value("graphics/drm_device", "").toString();
+        if (!customDrm.isEmpty() && !compEnv.contains("LINSTACK_DRM_DEVICE")) {
+            compEnv.insert("LINSTACK_DRM_DEVICE", customDrm);
+        }
+        proc.setProcessEnvironment(compEnv);
         proc.setProgram(compositorExe);
         proc.setArguments(QStringList()
                           << "--instance" << m_instanceId

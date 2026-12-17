@@ -15,6 +15,8 @@
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QTimer>
+#include <QFileInfo>
+#include <QSettings>
 #include "MainWindow.h"
 #include "SettingsDialog.h"
 #include "InitializationDialog.h"
@@ -33,12 +35,22 @@ int main(int argc, char *argv[])
     Logger::installQtMessageHandler();
     LOG_INFO("Core", "=== LinStack 1.0 (Cyber Emerald Edition) | Copyright (C) 2026 Muhammad (modomedoh-a11y) ===");
 
-    // Configure hardware integration for both X11 (xcb_egl) and Wayland
+    // Configure hardware integration for X11 (Intel/AMD xcb_egl vs NVIDIA GLX) and Wayland
     qputenv("QSG_RHI_BACKEND", "opengl");
-    qputenv("QT_XCB_GL_INTEGRATION", "xcb_egl");
+
+    const bool hasNvidiaDriver = QFileInfo::exists("/proc/driver/nvidia/version");
+    const bool forceSwRender = QSettings("LinStack", "LinStack").value("advanced/swiftshader", false).toBool();
+
+    if (forceSwRender) {
+        qputenv("LIBGL_ALWAYS_SOFTWARE", "1");
+        qputenv("LINSTACK_FORCE_SW", "1");
+    }
 
     if (qEnvironmentVariable("XDG_SESSION_TYPE") == "x11" || qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY")) {
         qputenv("QT_QPA_PLATFORM", "xcb");
+        if (!hasNvidiaDriver && !forceSwRender) {
+            qputenv("QT_XCB_GL_INTEGRATION", "xcb_egl");
+        }
     } else {
         qputenv("QT_WAYLAND_HARDWARE_INTEGRATION", "wayland-egl");
         qputenv("QT_WAYLAND_SERVER_BUFFER_INTEGRATION", "dmabuf-server");

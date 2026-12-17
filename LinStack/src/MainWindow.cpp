@@ -217,6 +217,7 @@ MainWindow::MainWindow(QWidget *parent)
 
 MainWindow::~MainWindow()
 {
+    qApp->removeEventFilter(this);
     if (m_service) {
         delete m_service;
         m_service = nullptr;
@@ -983,6 +984,21 @@ void MainWindow::handleSettings()
                 if (m_uinputBridge) m_uinputBridge->closeDevice();
             }
             if (m_settingsDialog->isSharedStorageEnabled()) mountShared(m_settingsDialog->sharedStoragePath(), false); else unmountShared(false);
+            {
+                QString swVal = m_settingsDialog->isSwiftShaderEnabled() ? "True" : "False";
+                QString drmVal = m_settingsDialog->selectedDrmDevice();
+                QString cmd = QString(
+                    "mkdir -p /var/lib/linstack && touch /var/lib/linstack/linstack.cfg && "
+                    "grep -q '^\\[linstack\\]' /var/lib/linstack/linstack.cfg || printf '\\n[linstack]\\n' >> /var/lib/linstack/linstack.cfg; "
+                    "if grep -q '^force_swiftshader' /var/lib/linstack/linstack.cfg; then "
+                    "sed -i 's/^force_swiftshader.*/force_swiftshader = %1/' /var/lib/linstack/linstack.cfg; "
+                    "else sed -i '/^\\[linstack\\]/a force_swiftshader = %1' /var/lib/linstack/linstack.cfg; fi; "
+                    "if grep -q '^drm_device' /var/lib/linstack/linstack.cfg; then "
+                    "sed -i 's|^drm_device.*|drm_device = %2|' /var/lib/linstack/linstack.cfg; "
+                    "else sed -i '/^\\[linstack\\]/a drm_device = %2' /var/lib/linstack/linstack.cfg; fi"
+                ).arg(swVal, drmVal);
+                QProcess::startDetached("pkexec", QStringList() << "bash" << "-c" << cmd);
+            }
             if (m_canvas) {
                 m_canvas->setVsyncEnabled(m_settingsDialog->isVsyncEnabled());
                 m_canvas->setFpsOverlaySettings(m_settingsDialog->isShowFpsEnabled(), m_settingsDialog->fpsOverlayScale(), m_settingsDialog->fpsUpdateIntervalMs());
@@ -1435,6 +1451,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
     }
 
     m_isClosing = true;
+    qApp->removeEventFilter(this);
 
     if (s.value("preferences/remember_geometry", true).toBool()) {
         s.setValue("window/fullscreen", isFullScreen());
@@ -1488,5 +1505,34 @@ void MainWindow::closeEvent(QCloseEvent *event)
     }
 
     event->accept();
-    QApplication::quit();
+}
+
+void MainWindow::syncDpiFromAndroid()
+{
+    auto *proc = new QProcess(this);
+    PathResolver::configureProcess(proc, QStringList() << "prop" << "get" << "persist.linstack.lcd_density");
+    connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this, [this, proc](int code, QProcess::ExitStatus) {
+        QString out = QString::fromUtf8(proc->readAllStandardOutput()).trimmed();
+        proc->deleteLater();
+        bool ok = false;
+        int androidDpi = out.toInt(&ok);
+        if (code == 0 && ok && androidDpi >= 120 && androidDpi <= 640) {
+            QSettings s("LinStack", "LinStack");
+            int savedDpi = s.value("display/dpi", 320).toInt();
+            if (androidDpi != savedDpi) {
+                s.setValue("display/dpi", androidDpi);
+                bool isPreset = (androidDpi == 160 || androidDpi == 240 || androidDpi == 320 || androidDpi == 480);
+                s.setValue("display/dpi_is_custom", !isPreset);
+                if (!isPreset) {
+                    s.setValue("display/custom_dpi", androidDpi);
+                }
+                s.sync();
+                qputenv("GRID_UNIT_PX", QByteArray::number(qMax(1, qRound(androidDpi / 20.0))));
+                if (m_canvas) {
+                    m_canvas->sendGeometryToCompositor();
+                }
+            }
+        }
+    });
+    proc->start();
 }

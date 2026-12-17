@@ -23,7 +23,9 @@ config_keys = ["arch",
                "vendor_datetime",
                "suspend_action",
                "mount_overlays",
-               "auto_adb"]
+               "auto_adb",
+               "force_swiftshader",
+               "drm_device"]
 
 from pathlib import Path
 import os

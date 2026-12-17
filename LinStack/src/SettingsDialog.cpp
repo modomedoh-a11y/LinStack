@@ -12,6 +12,9 @@
 #include "LinstackService.h"
 #include "Theme.h"
 #include "Logger.h"
+#include "PathResolver.h"
+#include <QProcess>
+#include <QShowEvent>
 #include "KeymapperOverlay.h"
 #include "KeymapperOverlay.h"
 
@@ -32,6 +35,7 @@
 #include <QFileInfo>
 #include <QStandardPaths>
 #include <QDir>
+#include <QFileInfo>
 #include <QDesktopServices>
 #include <QUrl>
 #include <QMessageBox>
@@ -316,6 +320,7 @@ void SettingsDialog::setService(LinstackService *service)
 
 void SettingsDialog::showEvent(QShowEvent *event)
 {
+    refreshDpiFromAndroid();
     QDialog::showEvent(event);
     refreshScriptStates();
 }
@@ -467,6 +472,7 @@ void SettingsDialog::setupUi()
         }
 
         // 3. Graphics & Audio
+        s.setValue("graphics/drm_device", selectedDrmDevice());
         s.setValue("graphics/renderer", m_comboRenderer->currentIndex());
         s.setValue("graphics/astc", m_comboAstc->currentIndex());
         s.setValue("graphics/audio", m_comboAudioBackend->currentIndex());
@@ -847,6 +853,52 @@ QWidget *SettingsDialog::createGraphicsAudioTab()
     auto *gpuGroup = new QGroupBox("Graphics Subsystem & Renderer", tab);
     gpuGroup->setStyleSheet("QGroupBox { color: #10B981; font-weight: 700; border: 1px solid #1F2937; border-radius: 6px; margin-top: 6px; padding-top: 14px; }");
     auto *gpuLayout = new QFormLayout(gpuGroup);
+
+    m_comboGpuDevice = new QComboBox(gpuGroup);
+    m_comboGpuDevice->addItem("Auto-Detect (Recommended)", "");
+    QDir driDir("/dev/dri");
+    for (const QString &node : driDir.entryList(QStringList() << "renderD*", QDir::System | QDir::Files, QDir::Name)) {
+        QString devPath = "/dev/dri/" + node;
+        QString drvName = "GPU";
+        QString pciSlot;
+        QFile uevent(QString("/sys/class/drm/%1/device/uevent").arg(node));
+        if (uevent.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            for (const QByteArray &line : uevent.readAll().split('\n')) {
+                if (line.startsWith("DRIVER=")) {
+                    drvName = QString::fromUtf8(line.mid(7)).trimmed();
+                } else if (line.startsWith("PCI_SLOT_NAME=")) {
+                    pciSlot = QString::fromUtf8(line.mid(14)).trimmed();
+                }
+            }
+        }
+
+        QString friendlyName;
+        if (!pciSlot.isEmpty()) {
+            QProcess lspci;
+            lspci.start("lspci", QStringList() << "-s" << pciSlot);
+            if (lspci.waitForFinished(500)) {
+                QString out = QString::fromUtf8(lspci.readAllStandardOutput()).trimmed();
+                int colonIdx = out.indexOf(": ");
+                if (colonIdx != -1) {
+                    friendlyName = out.mid(colonIdx + 2).trimmed();
+                    int revIdx = friendlyName.indexOf(" (rev ");
+                    if (revIdx != -1) friendlyName = friendlyName.left(revIdx).trimmed();
+                }
+            }
+        }
+        if (friendlyName.isEmpty()) {
+            if (drvName == "vgem") friendlyName = "Virtual GEM Software GPU";
+            else if (drvName == "i915" || drvName == "xe") friendlyName = "Intel Integrated Graphics";
+            else if (drvName == "amdgpu") friendlyName = "AMD Radeon Graphics";
+            else if (drvName == "nvidia" || drvName == "nouveau") friendlyName = "NVIDIA Graphics";
+            else friendlyName = QString("Graphics Adapter (%1)").arg(drvName);
+        }
+        m_comboGpuDevice->addItem(friendlyName, devPath);
+    }
+    QString savedDrm = s.value("graphics/drm_device", "").toString();
+    int drmIdx = m_comboGpuDevice->findData(savedDrm);
+    if (drmIdx >= 0) m_comboGpuDevice->setCurrentIndex(drmIdx);
+    gpuLayout->addRow("GPU Render Node:", m_comboGpuDevice);
 
     m_comboRenderer = new QComboBox(gpuGroup);
     m_comboRenderer->addItem("OpenGL ES 3.2 (Mesa DRI3 Direct Rendering)");
@@ -1730,6 +1782,11 @@ QString SettingsDialog::deviceProfile() const
     return m_comboPhoneProfile ? m_comboPhoneProfile->currentText() : QString();
 }
 
+QString SettingsDialog::selectedDrmDevice() const
+{
+    return m_comboGpuDevice ? m_comboGpuDevice->currentData().toString() : QString();
+}
+
 bool SettingsDialog::isAdbBridgeEnabled() const
 {
     return m_checkAdbBridge ? m_checkAdbBridge->isChecked() : false;
@@ -1788,4 +1845,33 @@ void SettingsDialog::paintEvent(QPaintEvent *event)
     p.setBrush(Qt::NoBrush);
     p.setPen(QPen(Theme::ColorEmerald, 1.0));
     p.drawRoundedRect(rect().adjusted(2, 2, -2, -2), 7, 7);
+}
+
+void SettingsDialog::refreshDpiFromAndroid()
+{
+    auto *proc = new QProcess(this);
+    PathResolver::configureProcess(proc, QStringList() << "prop" << "get" << "persist.linstack.lcd_density");
+    connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this, [this, proc](int code, QProcess::ExitStatus) {
+        QString out = QString::fromUtf8(proc->readAllStandardOutput()).trimmed();
+        proc->deleteLater();
+        bool ok = false;
+        int androidDpi = out.toInt(&ok);
+        if (code == 0 && ok && androidDpi >= 120 && androidDpi <= 640 && m_comboDpi) {
+            QSettings s("LinStack", "LinStack");
+            s.setValue("display/dpi", androidDpi);
+            int idx = m_comboDpi->findData(androidDpi);
+            if (idx >= 0) {
+                s.setValue("display/dpi_is_custom", false);
+                m_comboDpi->setCurrentIndex(idx);
+            } else {
+                s.setValue("display/dpi_is_custom", true);
+                s.setValue("display/custom_dpi", androidDpi);
+                m_comboDpi->setCurrentIndex(m_comboDpi->count() - 1);
+                if (m_spinCustomDpi) {
+                    m_spinCustomDpi->setValue(androidDpi);
+                }
+            }
+        }
+    });
+    proc->start();
 }

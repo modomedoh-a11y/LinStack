@@ -13,6 +13,16 @@ def get(args):
         if session["state"] == "FROZEN":
             cm.Unfreeze()
 
+        if args.key in ("ro.sf.lcd_density", "persist.linstack.lcd_density", "persist.waydroid.lcd_density"):
+            platformService = tools.interfaces.IPlatform.get_service(args)
+            if platformService:
+                forced = platformService.settingsGetString(0, "display_density_forced")
+                if forced and forced.strip().isdigit():
+                    print(forced.strip())
+                    if session["state"] == "FROZEN":
+                        cm.Freeze()
+                    return
+
         ret = tools.helpers.props.get(args, args.key)
         if ret:
             print(ret)

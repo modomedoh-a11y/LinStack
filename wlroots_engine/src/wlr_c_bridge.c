@@ -175,14 +175,14 @@ struct wlr_allocator *wlr_bridge_allocator_autocreate(struct wlr_backend *backen
 }
 
 EGLDisplay wlr_bridge_get_egl_display(struct wlr_renderer *renderer) {
-    if (!renderer) return EGL_NO_DISPLAY;
+    if (!renderer || !wlr_renderer_is_gles2(renderer)) return EGL_NO_DISPLAY;
     struct wlr_egl *egl = wlr_gles2_renderer_get_egl(renderer);
     if (!egl) return EGL_NO_DISPLAY;
     return wlr_egl_get_display(egl);
 }
 
 EGLContext wlr_bridge_get_egl_context(struct wlr_renderer *renderer) {
-    if (!renderer) return EGL_NO_CONTEXT;
+    if (!renderer || !wlr_renderer_is_gles2(renderer)) return EGL_NO_CONTEXT;
     struct wlr_egl *egl = wlr_gles2_renderer_get_egl(renderer);
     if (!egl) return EGL_NO_CONTEXT;
     return wlr_egl_get_context(egl);

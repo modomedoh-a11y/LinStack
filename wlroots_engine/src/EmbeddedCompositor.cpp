@@ -91,12 +91,41 @@ bool EmbeddedCompositor::initialize() {
         return false;
     }
 
-    // 2. Hardware-accelerated GLES2 renderer bound to Intel / AMD / DRM render node
-    setenv("WLR_RENDER_DRM_DEVICE", "/dev/dri/renderD128", 1);
-    m_drmFd = open("/dev/dri/renderD128", O_RDWR | O_CLOEXEC);
-    if (m_drmFd >= 0) {
-        std::cout << "[EmbeddedCompositor] Opened DRM render node /dev/dri/renderD128 (fd: " << m_drmFd << ")" << std::endl;
-        m_renderer = wlr_bridge_gles2_renderer_create_with_drm_fd(m_drmFd);
+    // 2. Dynamic Hardware-Accelerated GLES2 Renderer (Intel, AMD, Nouveau, Hybrid, and Software Fallback)
+    const char *envDrm = std::getenv("LINSTACK_DRM_DEVICE");
+    const char *forceSw = std::getenv("LINSTACK_FORCE_SW");
+    bool useSoftware = (forceSw && std::string(forceSw) == "1");
+
+    if (!useSoftware) {
+        std::vector<std::string> candidateNodes;
+        if (envDrm && envDrm[0] != '\0') {
+            candidateNodes.emplace_back(envDrm);
+        }
+        for (int i = 128; i <= 135; ++i) {
+            std::string node = "/dev/dri/renderD" + std::to_string(i);
+            if (std::find(candidateNodes.begin(), candidateNodes.end(), node) == candidateNodes.end()) {
+                candidateNodes.push_back(node);
+            }
+        }
+
+        for (const auto &node : candidateNodes) {
+            int fd = open(node.c_str(), O_RDWR | O_CLOEXEC);
+            if (fd < 0) continue;
+
+            struct wlr_renderer *r = wlr_bridge_gles2_renderer_create_with_drm_fd(fd);
+            if (r) {
+                m_drmFd = fd;
+                m_renderer = r;
+                setenv("WLR_RENDER_DRM_DEVICE", node.c_str(), 1);
+                std::cout << "[EmbeddedCompositor] Initialized GLES2 renderer on DRM node: "
+                          << node << " (fd: " << m_drmFd << ")" << std::endl;
+                break;
+            }
+            close(fd);
+        }
+    } else {
+        std::cout << "[EmbeddedCompositor] Software rendering forced (SwiftShader/llvmpipe mode)." << std::endl;
+        setenv("LIBGL_ALWAYS_SOFTWARE", "1", 1);
     }
     if (!m_renderer) {
         std::cout << "[EmbeddedCompositor] Falling back to wlr_renderer_autocreate..." << std::endl;
@@ -113,8 +142,15 @@ bool EmbeddedCompositor::initialize() {
         return false;
     }
 
-    // Bind renderer to Wayland display
-    wlr_bridge_renderer_init_wl_display(m_renderer, m_display);
+    const char *forcedSwEnv = std::getenv("LINSTACK_FORCE_SW");
+    const char *customDrmEnv = std::getenv("LINSTACK_DRM_DEVICE");
+    bool isSecondaryOrSw = (forcedSwEnv && std::string(forcedSwEnv) == "1") ||
+                           (customDrmEnv && std::string(customDrmEnv) != "/dev/dri/renderD128" && std::string(customDrmEnv) != "");
+
+    // Bind renderer to Wayland display only on primary hardware GPU (avoids Cross-GPU wl_drm EGL_BAD_MATCH)
+    if (!isSecondaryOrSw) {
+        wlr_bridge_renderer_init_wl_display(m_renderer, m_display);
+    }
 
     // 3. Register virtual headless output and output layout for Android hwcomposer
     m_outputLayout = wlr_bridge_output_layout_create(m_display);
@@ -159,7 +195,16 @@ bool EmbeddedCompositor::initialize() {
     }
     std::cout << "[EmbeddedCompositor] wl_shm interface registered." << std::endl;
 
-    m_linuxDmabuf = wlr_bridge_linux_dmabuf_create(m_display, 4, m_renderer);
+    const char *forcedSw = std::getenv("LINSTACK_FORCE_SW");
+    const char *customDrm = std::getenv("LINSTACK_DRM_DEVICE");
+    bool skipDmabuf = (forcedSw && std::string(forcedSw) == "1") ||
+                      (customDrm && std::string(customDrm) != "/dev/dri/renderD128" && std::string(customDrm) != "");
+    if (skipDmabuf) {
+        std::cout << "[EmbeddedCompositor] Skipping linux-dmabuf-v1 on secondary/software device; forcing safe wl_shm path." << std::endl;
+        m_linuxDmabuf = nullptr;
+    } else {
+        m_linuxDmabuf = wlr_bridge_linux_dmabuf_create(m_display, 4, m_renderer);
+    }
     if (!m_linuxDmabuf) {
         std::cerr << "[EmbeddedCompositor] Warning: Failed to create linux-dmabuf-v1 global." << std::endl;
     } else {

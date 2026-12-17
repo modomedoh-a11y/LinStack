@@ -336,17 +336,20 @@ def make_base_props(args):
     props.append("ro.adb.secure=1")
     props.append("ro.debuggable=0")
 
+    cfg = tools.config.load(args)
+    force_sw = cfg["linstack"].get("force_swiftshader", "False") == "True"
+
     egl = tools.helpers.props.host_get(args, "ro.hardware.egl")
-    dri, _ = tools.helpers.gpu.getDriNode(args)
+    dri, _ = ("", "") if force_sw else tools.helpers.gpu.getDriNode(args)
 
     gralloc = find_hal("gralloc")
-    if not gralloc:
+    if not gralloc and not force_sw:
         if find_hidl("android.hardware.graphics.allocator@4.0::IAllocator/default"):
             gralloc = "android"
         elif find_aidl("android.hardware.graphics.allocator.IAllocator/default"):
             gralloc = "android"
-    if not gralloc:
-        if dri:
+    if not gralloc or force_sw:
+        if dri and not force_sw:
             gralloc = "gbm"
             egl = "mesa"
             props.append("gralloc.gbm.device=" + dri)

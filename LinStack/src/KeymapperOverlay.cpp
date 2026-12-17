@@ -385,6 +385,14 @@ void KeymapperOverlay::deleteCurrentProfile()
         emit toastRequested("Cannot delete the last remaining profile.");
         return;
     }
+    QMessageBox box(this);
+    box.setWindowTitle("Confirm Delete Profile");
+    box.setText(QString("Are you sure you want to delete profile '%1'?").arg(m_currentProfileName));
+    box.setStandardButtons(QMessageBox::Yes | QMessageBox::No);
+    box.setDefaultButton(QMessageBox::No);
+    box.setStyleSheet(Theme::cyberEmeraldStyleSheet());
+    if (box.exec() != QMessageBox::Yes) return;
+
     QString path = QString("%1/%2.json").arg(profilesDir(), m_currentProfileName);
     QFile::remove(path);
 
@@ -1778,6 +1786,15 @@ void KeymapperOverlay::addNode(const KeyBindingNode &node)
 void KeymapperOverlay::removeSelectedNode()
 {
     if (m_selectedNodeIndex >= 0 && m_selectedNodeIndex < m_nodes.size()) {
+        if (m_nodes[m_selectedNodeIndex].type != KeyNodeType::Tap) {
+            QMessageBox box(this);
+            box.setWindowTitle("Confirm Delete Control");
+            box.setText("Are you sure you want to delete this control?");
+            box.setStandardButtons(QMessageBox::Yes | QMessageBox::No);
+            box.setDefaultButton(QMessageBox::No);
+            box.setStyleSheet(Theme::cyberEmeraldStyleSheet());
+            if (box.exec() != QMessageBox::Yes) return;
+        }
         m_nodes.removeAt(m_selectedNodeIndex);
         m_selectedNodeIndex = -1;
         m_settingsOpen = false;
@@ -2380,11 +2397,16 @@ void KeymapperOverlay::mousePressEvent(QMouseEvent *event)
                 event->accept();
                 return;
             } else {
-                // Click on empty space: prepare quick creation (click = Tap Spot, drag = Freehand Swipe)
-                m_selectedNodeIndex = -1;
-                m_settingsOpen = false;
-                updateNodeSettingsPanel();
+                if (m_settingsOpen || m_selectedNodeIndex >= 0) {
+                    m_selectedNodeIndex = -1;
+                    m_settingsOpen = false;
+                    updateNodeSettingsPanel();
+                    update();
+                    event->accept();
+                    return;
+                }
 
+                // Click on empty space: prepare quick creation (click = Tap Spot, drag = Freehand Swipe)
                 m_isDrawingFreehand = true;
                 m_emptyPressPos = event->position();
                 m_freehandPoints.clear();

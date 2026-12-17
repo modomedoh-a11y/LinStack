@@ -63,6 +63,7 @@ private slots:
 
 private:
     void setupUi();
+    void syncDpiFromAndroid();
     bool isContainerInitialized() const;
     void promptFirstTimeInitialization();
     QSize calculateNetViewportSize() const;

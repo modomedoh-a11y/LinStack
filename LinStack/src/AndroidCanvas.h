@@ -92,6 +92,7 @@ public:
     bool isCompositorConnected() const { return m_ipcFd >= 0; }
     void sendWaylandSystemKey(uint32_t evdevKeyCode);
     void sendWaylandRecents();
+    void sendGeometryToCompositor();
     QString waylandSocketName() const { return m_waylandSocketName; }
     AspectRatioWindow *aspectRatioWindow() const { return m_aspectRatio.get(); }
 
@@ -181,7 +182,6 @@ private:
     void cleanupGlResources();
     bool tryConnectCompositorSocket();
     void processCompositorMessages();
-    void sendGeometryToCompositor();
     void sendProfileToCompositor();
     void sendMouseEventToCompositor(uint8_t action, int button, int x, int y, float dx, float dy);
     void sendKeyEventToCompositor(uint32_t scanCode, bool pressed);

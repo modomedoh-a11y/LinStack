@@ -399,8 +399,9 @@ private:
             }
         }
 
-        // 2. SHM memfd pixel fallback when DMA-BUF is unavailable or rejected by client EGL
-        if (!exported && m_compositor->makeCurrent()) {
+        // 2. SHM memfd pixel fallback (works on both GLES2 with EGL context and Pixman software renderer)
+        if (!exported) {
+            m_compositor->makeCurrent();
             struct wlr_texture *wlrTex = wlr_bridge_surface_get_texture(renderSurf);
             int texW = 0, texH = 0;
             wlr_bridge_texture_get_size(wlrTex, &texW, &texH);
@@ -698,6 +699,9 @@ private:
                         reply.smartCasting = smartCast ? 1 : 0;
                         reply.aimAnchorX = anchorX;
                         reply.aimAnchorY = anchorY;
+                        std::cout << "[linstack-compositor] Transport mode: "
+                                  << (m_clientForceShm ? "SHM memfd (NVIDIA/Software safe mode, cap 75Hz)" : "DMA-BUF Zero-Copy (up to 240Hz)")
+                                  << std::endl;
                         sendIpcPacket(m_clientFd, MsgType::DaemonHello, &reply, sizeof(reply));
 
                         if (m_hasActiveSurface) {

@@ -47,6 +47,7 @@ public:
     QSize   baseResolutionSize() const; // Parsed QSize from the resolution combo
     int     dpi()                const;
     QString deviceProfile()      const;
+    QString selectedDrmDevice()  const;
     bool    isAdbBridgeEnabled() const;
     bool    isUInputBridgeEnabled() const;
     bool    isVsyncEnabled()     const;
@@ -66,6 +67,7 @@ protected:
 
 private:
     void setupUi();
+    void refreshDpiFromAndroid();
     void refreshScriptStates();
     void updateActionButtonStyle(QPushButton *btn, bool installed, bool isHack);
 
@@ -111,6 +113,7 @@ private:
     QSpinBox     *m_spinCustomDpi   = nullptr;
 
     // 3. Graphics & Audio
+    QComboBox *m_comboGpuDevice    = nullptr;
     QComboBox *m_comboRenderer     = nullptr;
     QComboBox *m_comboAstc         = nullptr;
     QComboBox *m_comboAudioBackend = nullptr;
