@@ -1337,6 +1337,7 @@ void AndroidCanvas::sendProfileToCompositor()
         else if (node.type == KeyNodeType::FreeLook) sn.kind = static_cast<uint32_t>(linstack::ipc::ProfileNodeKind::FreeLook);
         else if (node.type == KeyNodeType::Swipe) sn.kind = static_cast<uint32_t>(linstack::ipc::ProfileNodeKind::Swipe);
         else if (node.type == KeyNodeType::SmartCast) sn.kind = static_cast<uint32_t>(linstack::ipc::ProfileNodeKind::SmartCast);
+        else if (node.type == KeyNodeType::Macro) sn.kind = static_cast<uint32_t>(linstack::ipc::ProfileNodeKind::Macro);
         else continue;
 
         sn.scanCode = node.primaryScanCode;
@@ -1357,9 +1358,17 @@ void AndroidCanvas::sendProfileToCompositor()
         sn.suspendScanCode = node.suspendScanCode;
         sn.suspendMouseButton = node.suspendMouseButton;
         sn.aimProfile = (node.type == KeyNodeType::FreeLook) ? node.freeLookProfile : node.aimProfile;
+        sn.stopPressOnRelease = node.stopPressOnRelease ? 1 : 0;
+        sn.repeatWhileHeld = node.repeatWhileHeld ? 1 : 0;
         sn.pathPointCount = (node.type == KeyNodeType::Swipe)
                                 ? static_cast<uint32_t>(qMin<qsizetype>(node.pathPoints.size(), 4096))
                                 : 0u;
+        sn.pressStepCount = (node.type == KeyNodeType::Macro)
+                                ? static_cast<uint32_t>(node.pressSteps.size())
+                                : 0u;
+        sn.releaseStepCount = (node.type == KeyNodeType::Macro)
+                                  ? static_cast<uint32_t>(node.releaseSteps.size())
+                                  : 0u;
 
         const QByteArray idUtf8 = node.id.toUtf8();
         const size_t copyLen = qMin<size_t>(idUtf8.size(), sizeof(sn.id) - 1);
@@ -1378,6 +1387,36 @@ void AndroidCanvas::sendProfileToCompositor()
                 static_cast<float>(node.pathPoints[p].y())
             };
             std::memcpy(buf.data() + oldSize + sizeof(sn) + p * sizeof(coords), coords, sizeof(coords));
+        }
+
+        if (node.type == KeyNodeType::Macro) {
+            auto appendSteps = [&](const QVector<KeyBindingNode::MacroStepItem> &steps) {
+                for (const auto &st : steps) {
+                    linstack::ipc::SerializedMacroStep sms{};
+                    sms.delayMs = st.delayMs;
+                    sms.actionCount = static_cast<uint32_t>(st.actions.size());
+                    size_t sOff = buf.size();
+                    buf.resize(sOff + sizeof(sms));
+                    std::memcpy(buf.data() + sOff, &sms, sizeof(sms));
+
+                    for (const auto &act : st.actions) {
+                        linstack::ipc::SerializedMacroAction sma{};
+                        sma.kind = (act.kind == KeyBindingNode::MacroActionItem::Kind::Swipe)
+                                       ? static_cast<uint32_t>(linstack::ipc::SerializedMacroActionKind::Swipe)
+                                       : static_cast<uint32_t>(linstack::ipc::SerializedMacroActionKind::Tap);
+                        sma.relX = static_cast<float>(act.relX);
+                        sma.relY = static_cast<float>(act.relY);
+                        sma.endRelX = static_cast<float>(act.endRelX);
+                        sma.endRelY = static_cast<float>(act.endRelY);
+                        sma.durationMs = act.durationMs;
+                        size_t aOff = buf.size();
+                        buf.resize(aOff + sizeof(sma));
+                        std::memcpy(buf.data() + aOff, &sma, sizeof(sma));
+                    }
+                }
+            };
+            appendSteps(node.pressSteps);
+            appendSteps(node.releaseSteps);
         }
         serializedCount++;
     }

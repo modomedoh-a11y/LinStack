@@ -35,6 +35,7 @@
 #include <QInputDialog>
 #include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QScrollArea>
 #include <QSettings>
 #include <QCursor>
 #include <QCoreApplication>
@@ -788,16 +789,26 @@ void KeymapperOverlay::setupNodeCatalogPanel()
     m_btnAddMacro->setToolTip("Automate multi-action macro script sequence on key press");
     connect(m_btnAddMacro, &QPushButton::clicked, this, [this]() {
         KeyBindingNode macro;
-        macro.id              = QString("macro_%1").arg(m_nodes.size() + 1);
-        macro.type            = KeyNodeType::Macro;
-        macro.label           = "M";
-        macro.action          = "Macro";
-        macro.primaryKey      = Qt::Key_M;
-        macro.primaryScanCode = 58;
-        macro.relX            = 0.70;
-        macro.relY            = 0.60;
-        macro.radius          = 24.0;
-        macro.macroScript     = QString("tap 540 960\nwait 150\ntap 540 960");
+        macro.id                 = QString("macro_%1").arg(m_nodes.size() + 1);
+        macro.type               = KeyNodeType::Macro;
+        macro.label              = "M";
+        macro.action             = "Macro";
+        macro.primaryKey         = Qt::Key_M;
+        macro.primaryScanCode    = 58;
+        macro.relX               = 0.50;
+        macro.relY               = 0.50;
+        macro.radius             = 24.0;
+        macro.stopPressOnRelease = true;
+        macro.repeatWhileHeld    = false;
+        KeyBindingNode::MacroStepItem st1;
+        st1.delayMs = 0;
+        KeyBindingNode::MacroActionItem act1;
+        act1.kind = KeyBindingNode::MacroActionItem::Kind::Tap;
+        act1.relX = 0.58;
+        act1.relY = 0.55;
+        act1.durationMs = 50;
+        st1.actions.append(act1);
+        macro.pressSteps.append(st1);
         addNode(macro);
     });
     panelLayout->addWidget(m_btnAddMacro);
@@ -1193,53 +1204,271 @@ void KeymapperOverlay::updateNodeSettingsPanel()
         m_settingsBody->addLayout(rowDelay);
 
     } else if (node.type == KeyNodeType::Macro) {
-        m_settingsTitle->setText("⏺ Macro Script Settings");
+        m_settingsTitle->setText("⏺ Visual Parallel Macro");
 
-        auto *lblHelp = new QLabel("Macro commands: tap X Y, swipe X1 Y1 X2 Y2 Dur, wait Ms, loop N ... loopEnd", m_nodeSettingsPanel);
-        lblHelp->setStyleSheet("color: #9CA3AF; font-size: 9px;");
-        lblHelp->setWordWrap(true);
-        m_settingsBody->addWidget(lblHelp);
-        auto *scriptEdit = new QPlainTextEdit(m_nodeSettingsPanel);
-        scriptEdit->setFixedHeight(120);
-        scriptEdit->setStyleSheet(
-            "QPlainTextEdit {"
-            "  background-color: #0D121D;"
-            "  color: #00FF66;"
-            "  font-family: monospace;"
-            "  font-size: 11px;"
-            "  border: 1px solid #1F2937;"
-            "  border-radius: 4px;"
-            "  padding: 4px;"
-            "}"
-            "QPlainTextEdit:focus { border: 1px solid #10B981; }"
+        // Section Switcher: On Press vs On Release
+        auto *tabRow = new QHBoxLayout();
+        tabRow->setSpacing(6);
+        auto *btnPressTab = new QPushButton(QString("▼ On Press (%1)").arg(node.pressSteps.size()), m_nodeSettingsPanel);
+        auto *btnReleaseTab = new QPushButton(QString("▲ On Release (%1)").arg(node.releaseSteps.size()), m_nodeSettingsPanel);
+
+        const QString activeTabSS = "QPushButton { background: #10B981; color: #0B0F19; border: 1px solid #00FF66; border-radius: 6px; padding: 5px; font-size: 10px; font-weight: 800; }";
+        const QString inactiveTabSS = "QPushButton { background: #161F30; color: #9CA3AF; border: 1px solid #1F2937; border-radius: 6px; padding: 5px; font-size: 10px; font-weight: 700; } QPushButton:hover { color: #F9FAFB; border-color: #10B981; }";
+
+        btnPressTab->setStyleSheet(m_macroActiveTab == 0 ? activeTabSS : inactiveTabSS);
+        btnReleaseTab->setStyleSheet(m_macroActiveTab == 1 ? activeTabSS : inactiveTabSS);
+
+        connect(btnPressTab, &QPushButton::clicked, this, [this]() {
+            m_macroActiveTab = 0;
+            updateNodeSettingsPanel();
+            update();
+        });
+        connect(btnReleaseTab, &QPushButton::clicked, this, [this]() {
+            m_macroActiveTab = 1;
+            updateNodeSettingsPanel();
+            update();
+        });
+        tabRow->addWidget(btnPressTab);
+        tabRow->addWidget(btnReleaseTab);
+        m_settingsBody->addLayout(tabRow);
+
+        const bool isRelease = (m_macroActiveTab == 1);
+
+        if (!isRelease) {
+            auto *chkRepeat = new QCheckBox("Loop continuously while held", m_nodeSettingsPanel);
+            chkRepeat->setChecked(node.repeatWhileHeld);
+            connect(chkRepeat, &QCheckBox::toggled, this, [this](bool checked) {
+                if (m_selectedNodeIndex >= 0 && m_selectedNodeIndex < m_nodes.size()) {
+                    m_nodes[m_selectedNodeIndex].repeatWhileHeld = checked;
+                    syncTranslatorNodes();
+                }
+            });
+            m_settingsBody->addWidget(chkRepeat);
+        } else {
+            auto *chkStopPress = new QCheckBox("Stop On-Press macro immediately on release", m_nodeSettingsPanel);
+            chkStopPress->setChecked(node.stopPressOnRelease);
+            chkStopPress->setStyleSheet("QCheckBox { color: #FBBF24; font-size: 10px; font-weight: 700; }");
+            connect(chkStopPress, &QCheckBox::toggled, this, [this](bool checked) {
+                if (m_selectedNodeIndex >= 0 && m_selectedNodeIndex < m_nodes.size()) {
+                    m_nodes[m_selectedNodeIndex].stopPressOnRelease = checked;
+                    syncTranslatorNodes();
+                }
+            });
+            m_settingsBody->addWidget(chkStopPress);
+        }
+
+        // Add Step Button
+        auto *btnAddStep = new QPushButton(isRelease ? "+ Add Release Step" : "+ Add Press Step", m_nodeSettingsPanel);
+        btnAddStep->setStyleSheet(
+            "QPushButton { background: rgba(16, 185, 129, 0.2); color: #00FF66; border: 1px solid #00FF66; "
+            "border-radius: 6px; padding: 5px; font-size: 10px; font-weight: 800; }"
+            "QPushButton:hover { background: #10B981; color: #0B0F19; }"
         );
-        scriptEdit->setPlainText(node.macroScript);
-        connect(scriptEdit, &QPlainTextEdit::textChanged, this, [this, scriptEdit]() {
-            if (m_selectedNodeIndex >= 0 && m_selectedNodeIndex < m_nodes.size()) {
-                m_nodes[m_selectedNodeIndex].macroScript = scriptEdit->toPlainText();
-                syncTranslatorNodes();
+        connect(btnAddStep, &QPushButton::clicked, this, [this, isRelease]() {
+            if (m_selectedNodeIndex < 0 || m_selectedNodeIndex >= m_nodes.size()) return;
+            auto &n = m_nodes[m_selectedNodeIndex];
+            auto &steps = isRelease ? n.releaseSteps : n.pressSteps;
+            KeyBindingNode::MacroStepItem st;
+            st.delayMs = steps.isEmpty() ? 0 : 120;
+            KeyBindingNode::MacroActionItem act;
+            act.kind = KeyBindingNode::MacroActionItem::Kind::Tap;
+            act.relX = qBound(0.15, n.relX + 0.08 + (steps.size() * 0.03), 0.85);
+            act.relY = qBound(0.15, n.relY + 0.06, 0.85);
+            act.durationMs = 50;
+            st.actions.append(act);
+            steps.append(st);
+            syncTranslatorNodes();
+            updateNodeSettingsPanel();
+            update();
+        });
+        m_settingsBody->addWidget(btnAddStep);
+
+        // Scrollable Steps List
+        auto *scroll = new QScrollArea(m_nodeSettingsPanel);
+        scroll->setWidgetResizable(true);
+        scroll->setFixedHeight(225);
+        scroll->setStyleSheet("QScrollArea { background: transparent; border: none; }");
+
+        auto *stepsContainer = new QWidget();
+        stepsContainer->setStyleSheet("background: transparent; border: none;");
+        auto *stepsLay = new QVBoxLayout(stepsContainer);
+        stepsLay->setContentsMargins(0, 2, 4, 2);
+        stepsLay->setSpacing(6);
+
+        auto &stepsList = isRelease ? node.releaseSteps : node.pressSteps;
+        if (stepsList.isEmpty()) {
+            auto *emptyLbl = new QLabel("No steps yet. Click '+ Add Step' above.", stepsContainer);
+            emptyLbl->setStyleSheet("color: #6B7280; font-size: 10px; padding: 12px;");
+            emptyLbl->setAlignment(Qt::AlignCenter);
+            stepsLay->addWidget(emptyLbl);
+        }
+
+        for (int sIdx = 0; sIdx < stepsList.size(); ++sIdx) {
+            auto &st = stepsList[sIdx];
+            auto *card = new QFrame(stepsContainer);
+            card->setStyleSheet(
+                QString("QFrame { background: #161F30; border: 1px solid %1; border-radius: 6px; padding: 4px; }")
+                    .arg(isRelease ? "#F59E0B" : "#10B981")
+            );
+            auto *cardLay = new QVBoxLayout(card);
+            cardLay->setContentsMargins(6, 4, 6, 4);
+            cardLay->setSpacing(4);
+
+            // Step Header: Step # + Delay ms + Delete Step
+            auto *hdr = new QHBoxLayout();
+            hdr->setSpacing(4);
+            auto *lblStep = new QLabel(QString("Step %1").arg(sIdx + 1), card);
+            lblStep->setStyleSheet(QString("color: %1; font-weight: 800; font-size: 10px; border: none;").arg(isRelease ? "#FBBF24" : "#00FF66"));
+            hdr->addWidget(lblStep);
+
+            auto *lblDelay = new QLabel("Delay:", card);
+            lblDelay->setStyleSheet("color: #9CA3AF; font-size: 9px; border: none;");
+            hdr->addWidget(lblDelay);
+
+            auto *spinDelay = new QSpinBox(card);
+            spinDelay->setRange(0, 10000);
+            spinDelay->setSingleStep(10);
+            spinDelay->setSuffix(" ms");
+            spinDelay->setValue(st.delayMs);
+            spinDelay->setFixedWidth(74);
+            connect(spinDelay, QOverload<int>::of(&QSpinBox::valueChanged), this, [this, isRelease, sIdx](int val) {
+                if (m_selectedNodeIndex >= 0 && m_selectedNodeIndex < m_nodes.size()) {
+                    auto &sList = isRelease ? m_nodes[m_selectedNodeIndex].releaseSteps : m_nodes[m_selectedNodeIndex].pressSteps;
+                    if (sIdx >= 0 && sIdx < sList.size()) {
+                        sList[sIdx].delayMs = val;
+                        syncTranslatorNodes();
+                    }
+                }
+            });
+            hdr->addWidget(spinDelay);
+            hdr->addStretch(1);
+
+            auto *btnDelStep = new QPushButton(card);
+            btnDelStep->setFixedSize(22, 22);
+            btnDelStep->setIcon(Theme::createIcon(Theme::IconType::WindowClose, QColor("#FFFFFF"), 12));
+            btnDelStep->setIconSize(QSize(12, 12));
+            btnDelStep->setToolTip("Delete Step");
+            btnDelStep->setStyleSheet("QPushButton { background-color: #DC2626; border: 1px solid #F87171; border-radius: 4px; padding: 0px; } QPushButton:hover { background-color: #EF4444; border-color: #FFFFFF; }");
+            connect(btnDelStep, &QPushButton::clicked, this, [this, isRelease, sIdx]() {
+                if (m_selectedNodeIndex >= 0 && m_selectedNodeIndex < m_nodes.size()) {
+                    auto &sList = isRelease ? m_nodes[m_selectedNodeIndex].releaseSteps : m_nodes[m_selectedNodeIndex].pressSteps;
+                    if (sIdx >= 0 && sIdx < sList.size()) {
+                        sList.removeAt(sIdx);
+                        syncTranslatorNodes();
+                        updateNodeSettingsPanel();
+                        update();
+                    }
+                }
+            });
+            hdr->addWidget(btnDelStep);
+            cardLay->addLayout(hdr);
+
+            // Parallel Actions inside this Step
+            for (int aIdx = 0; aIdx < st.actions.size(); ++aIdx) {
+                const auto &act = st.actions[aIdx];
+                auto *actRow = new QHBoxLayout();
+                actRow->setSpacing(4);
+                bool isSw = (act.kind == KeyBindingNode::MacroActionItem::Kind::Swipe);
+                QString tag = QString("%1%2-%3 %4")
+                                  .arg(isRelease ? "R" : "P")
+                                  .arg(sIdx + 1)
+                                  .arg(aIdx + 1)
+                                  .arg(isSw ? "💨 Swipe" : "👆 Tap");
+                auto *lblAct = new QLabel(tag, card);
+                lblAct->setStyleSheet("color: #E5E7EB; font-size: 9px; font-weight: 700; border: none;");
+                actRow->addWidget(lblAct);
+
+                auto *spinDur = new QSpinBox(card);
+                spinDur->setRange(20, 5000);
+                spinDur->setSingleStep(10);
+                spinDur->setSuffix("ms");
+                spinDur->setValue(act.durationMs);
+                spinDur->setFixedWidth(68);
+                spinDur->setToolTip(isSw ? "Swipe duration (ms)" : "Tap hold duration (ms)");
+                connect(spinDur, QOverload<int>::of(&QSpinBox::valueChanged), this, [this, isRelease, sIdx, aIdx](int val) {
+                    if (m_selectedNodeIndex >= 0 && m_selectedNodeIndex < m_nodes.size()) {
+                        auto &sList = isRelease ? m_nodes[m_selectedNodeIndex].releaseSteps : m_nodes[m_selectedNodeIndex].pressSteps;
+                        if (sIdx >= 0 && sIdx < sList.size() && aIdx >= 0 && aIdx < sList[sIdx].actions.size()) {
+                            sList[sIdx].actions[aIdx].durationMs = val;
+                            syncTranslatorNodes();
+                        }
+                    }
+                });
+                actRow->addWidget(spinDur);
+                actRow->addStretch(1);
+
+                auto *btnDelAct = new QPushButton(card);
+                btnDelAct->setFixedSize(20, 20);
+                btnDelAct->setIcon(Theme::createIcon(Theme::IconType::WindowClose, QColor("#FFFFFF"), 10));
+                btnDelAct->setIconSize(QSize(10, 10));
+                btnDelAct->setToolTip("Remove Action");
+                btnDelAct->setStyleSheet("QPushButton { background-color: #B91C1C; border: 1px solid #F87171; border-radius: 4px; padding: 0px; } QPushButton:hover { background-color: #EF4444; border-color: #FFFFFF; }");
+                connect(btnDelAct, &QPushButton::clicked, this, [this, isRelease, sIdx, aIdx]() {
+                    if (m_selectedNodeIndex >= 0 && m_selectedNodeIndex < m_nodes.size()) {
+                        auto &sList = isRelease ? m_nodes[m_selectedNodeIndex].releaseSteps : m_nodes[m_selectedNodeIndex].pressSteps;
+                        if (sIdx >= 0 && sIdx < sList.size() && aIdx >= 0 && aIdx < sList[sIdx].actions.size()) {
+                            sList[sIdx].actions.removeAt(aIdx);
+                            syncTranslatorNodes();
+                            updateNodeSettingsPanel();
+                            update();
+                        }
+                    }
+                });
+                actRow->addWidget(btnDelAct);
+                cardLay->addLayout(actRow);
             }
-        });
-        m_settingsBody->addWidget(scriptEdit);
 
-        auto *btnTemplate = new QPushButton("Insert Default Template", m_nodeSettingsPanel);
-        btnTemplate->setStyleSheet(
-            "QPushButton {"
-            "  background: #161F30;"
-            "  color: #10B981;"
-            "  border: 1px solid #10B981;"
-            "  border-radius: 4px;"
-            "  padding: 4px;"
-            "  font-size: 10px;"
-            "  font-weight: 600;"
-            "}"
-            "QPushButton:hover { background: rgba(16, 185, 129, 0.2); }"
-        );
-        connect(btnTemplate, &QPushButton::clicked, this, [this, scriptEdit]() {
-            QString tpl = "tap 540 960\nwait 200\nswipe 200 800 200 400 300\nloop 2\n  tap 540 960\n  wait 100\nloopEnd";
-            scriptEdit->setPlainText(tpl);
-        });
-        m_settingsBody->addWidget(btnTemplate);
+            // Add Parallel Tap / Swipe buttons inside this step
+            auto *addActRow = new QHBoxLayout();
+            addActRow->setSpacing(4);
+            auto *btnStepTap = new QPushButton("+ Tap", card);
+            btnStepTap->setStyleSheet("QPushButton { background: #0D121D; color: #34D399; border: 1px solid #10B981; border-radius: 4px; padding: 2px 6px; font-size: 9px; font-weight: 700; } QPushButton:hover { background: #10B981; color: #0B0F19; }");
+            connect(btnStepTap, &QPushButton::clicked, this, [this, isRelease, sIdx]() {
+                if (m_selectedNodeIndex < 0 || m_selectedNodeIndex >= m_nodes.size()) return;
+                auto &n = m_nodes[m_selectedNodeIndex];
+                auto &sList = isRelease ? n.releaseSteps : n.pressSteps;
+                if (sIdx < 0 || sIdx >= sList.size()) return;
+                KeyBindingNode::MacroActionItem act;
+                act.kind = KeyBindingNode::MacroActionItem::Kind::Tap;
+                act.relX = qBound(0.15, n.relX + 0.06 + (sList[sIdx].actions.size() * 0.04), 0.85);
+                act.relY = qBound(0.15, n.relY + 0.05, 0.85);
+                act.durationMs = 50;
+                sList[sIdx].actions.append(act);
+                syncTranslatorNodes();
+                updateNodeSettingsPanel();
+                update();
+            });
+            auto *btnStepSwipe = new QPushButton("+ Swipe", card);
+            btnStepSwipe->setStyleSheet("QPushButton { background: #0D121D; color: #FBBF24; border: 1px solid #F59E0B; border-radius: 4px; padding: 2px 6px; font-size: 9px; font-weight: 700; } QPushButton:hover { background: #F59E0B; color: #0B0F19; }");
+            connect(btnStepSwipe, &QPushButton::clicked, this, [this, isRelease, sIdx]() {
+                if (m_selectedNodeIndex < 0 || m_selectedNodeIndex >= m_nodes.size()) return;
+                auto &n = m_nodes[m_selectedNodeIndex];
+                auto &sList = isRelease ? n.releaseSteps : n.pressSteps;
+                if (sIdx < 0 || sIdx >= sList.size()) return;
+                KeyBindingNode::MacroActionItem act;
+                act.kind = KeyBindingNode::MacroActionItem::Kind::Swipe;
+                act.relX = qBound(0.15, n.relX + 0.06, 0.80);
+                act.relY = qBound(0.25, n.relY + 0.08, 0.85);
+                act.endRelX = act.relX;
+                act.endRelY = qBound(0.10, act.relY - 0.18, 0.80);
+                act.durationMs = 150;
+                sList[sIdx].actions.append(act);
+                syncTranslatorNodes();
+                updateNodeSettingsPanel();
+                update();
+            });
+
+            addActRow->addWidget(btnStepTap);
+            addActRow->addWidget(btnStepSwipe);
+            addActRow->addStretch(1);
+            cardLay->addLayout(addActRow);
+
+            stepsLay->addWidget(card);
+        }
+
+        stepsLay->addStretch(1);
+        scroll->setWidget(stepsContainer);
+        m_settingsBody->addWidget(scroll);
     }
 
     m_nodeSettingsPanel->setMinimumSize(0, 0);
@@ -1250,9 +1479,9 @@ void KeymapperOverlay::updateNodeSettingsPanel()
         m_nodeSettingsPanel->layout()->invalidate();
         m_nodeSettingsPanel->layout()->activate();
     }
-    int minH = (node.type == KeyNodeType::AimShoot) ? 220 : 155;
+    int minH = (node.type == KeyNodeType::Macro) ? 385 : ((node.type == KeyNodeType::AimShoot) ? 220 : 155);
     int targetH = qMax(minH, m_nodeSettingsPanel->sizeHint().height() + 16);
-    m_nodeSettingsPanel->setFixedSize(295, targetH);
+    m_nodeSettingsPanel->setFixedSize(315, targetH);
     int px = qBound(10, qRound(node.relX * width() + node.radius + 14), width() - m_nodeSettingsPanel->width() - 12);
     int py = qBound(12, qRound(node.relY * height() - 30), height() - m_nodeSettingsPanel->height() - 12);
     m_nodeSettingsPanel->move(px, py);
@@ -1490,6 +1719,35 @@ void KeymapperOverlay::syncTranslatorNodes()
                 sc.castRadius = static_cast<float>(node.castRadius);
                 sc.sensitivity = static_cast<float>(node.sensitivity > 0.01 ? node.sensitivity : 1.5);
                 m_inputMapper->addSmartCastNode(sc);
+            } else if (node.type == KeyNodeType::Macro) {
+                MacroNodeConfig mc;
+                mc.id = node.id.toStdString();
+                mc.scanCode = node.primaryScanCode;
+                mc.mouseButton = node.primaryMouseButton;
+                mc.stopPressOnRelease = node.stopPressOnRelease;
+                mc.repeatWhileHeld = node.repeatWhileHeld;
+                auto convertSteps = [](const QVector<KeyBindingNode::MacroStepItem> &src, std::vector<MacroStepConfig> &dst) {
+                    for (const auto &st : src) {
+                        MacroStepConfig msc;
+                        msc.delayMs = st.delayMs;
+                        for (const auto &act : st.actions) {
+                            MacroActionConfig mac;
+                            mac.kind = (act.kind == KeyBindingNode::MacroActionItem::Kind::Swipe)
+                                           ? MacroActionKind::Swipe
+                                           : MacroActionKind::Tap;
+                            mac.relX = static_cast<float>(act.relX);
+                            mac.relY = static_cast<float>(act.relY);
+                            mac.endRelX = static_cast<float>(act.endRelX);
+                            mac.endRelY = static_cast<float>(act.endRelY);
+                            mac.durationMs = act.durationMs;
+                            msc.actions.push_back(mac);
+                        }
+                        dst.push_back(std::move(msc));
+                    }
+                };
+                convertSteps(node.pressSteps, mc.pressSteps);
+                convertSteps(node.releaseSteps, mc.releaseSteps);
+                m_inputMapper->addMacroNode(mc);
             }
         }
     }
@@ -1643,10 +1901,36 @@ bool KeymapperOverlay::saveProfileByName(const QString &profileName)
                 c["enable_tap_delay"] = node.enableTapDelay;
                 c["tap_delay_ms"]     = node.tapDelayMs;
                 break;
-            case KeyNodeType::Macro:
-                c["type"]         = "macro";
-                c["macro_script"] = node.macroScript;
+            case KeyNodeType::Macro: {
+                c["type"]                  = "macro";
+                c["macro_script"]          = node.macroScript;
+                c["stop_press_on_release"] = node.stopPressOnRelease;
+                c["repeat_while_held"]     = node.repeatWhileHeld;
+                auto serializeSteps = [](const QVector<KeyBindingNode::MacroStepItem> &steps) -> QJsonArray {
+                    QJsonArray arr;
+                    for (const auto &st : steps) {
+                        QJsonObject so;
+                        so["delay_ms"] = st.delayMs;
+                        QJsonArray actArr;
+                        for (const auto &act : st.actions) {
+                            QJsonObject ao;
+                            ao["kind"]        = (act.kind == KeyBindingNode::MacroActionItem::Kind::Swipe) ? "swipe" : "tap";
+                            ao["rel_x"]       = act.relX;
+                            ao["rel_y"]       = act.relY;
+                            ao["end_rel_x"]   = act.endRelX;
+                            ao["end_rel_y"]   = act.endRelY;
+                            ao["duration_ms"] = act.durationMs;
+                            actArr.append(ao);
+                        }
+                        so["actions"] = actArr;
+                        arr.append(so);
+                    }
+                    return arr;
+                };
+                c["press_steps"]   = serializeSteps(node.pressSteps);
+                c["release_steps"] = serializeSteps(node.releaseSteps);
                 break;
+            }
             case KeyNodeType::Tap:
             default:
                 c["type"] = "tap";
@@ -1762,8 +2046,40 @@ bool KeymapperOverlay::loadProfileByName(const QString &profileName)
             node.enableTapDelay = c["enable_tap_delay"].toBool(false);
             node.tapDelayMs     = c["tap_delay_ms"].toInt(120);
         } else if (typeStr == "macro") {
-            node.type        = KeyNodeType::Macro;
-            node.macroScript = c["macro_script"].toString();
+            node.type               = KeyNodeType::Macro;
+            node.macroScript        = c["macro_script"].toString();
+            node.stopPressOnRelease = c["stop_press_on_release"].toBool(true);
+            node.repeatWhileHeld    = c["repeat_while_held"].toBool(false);
+            auto loadSteps = [](const QJsonArray &arr) -> QVector<KeyBindingNode::MacroStepItem> {
+                QVector<KeyBindingNode::MacroStepItem> out;
+                for (const auto &sv : arr) {
+                    QJsonObject so = sv.toObject();
+                    KeyBindingNode::MacroStepItem st;
+                    st.delayMs = so["delay_ms"].toInt(0);
+                    QJsonArray actArr = so["actions"].toArray();
+                    for (const auto &av : actArr) {
+                        QJsonObject ao = av.toObject();
+                        KeyBindingNode::MacroActionItem act;
+                        act.kind = (ao["kind"].toString() == "swipe")
+                                       ? KeyBindingNode::MacroActionItem::Kind::Swipe
+                                       : KeyBindingNode::MacroActionItem::Kind::Tap;
+                        act.relX       = ao["rel_x"].toDouble(0.5);
+                        act.relY       = ao["rel_y"].toDouble(0.5);
+                        act.endRelX    = ao["end_rel_x"].toDouble(0.5);
+                        act.endRelY    = ao["end_rel_y"].toDouble(0.35);
+                        act.durationMs = ao["duration_ms"].toInt(60);
+                        st.actions.append(act);
+                    }
+                    out.append(st);
+                }
+                return out;
+            };
+            if (c.contains("press_steps") && c["press_steps"].isArray()) {
+                node.pressSteps = loadSteps(c["press_steps"].toArray());
+            }
+            if (c.contains("release_steps") && c["release_steps"].isArray()) {
+                node.releaseSteps = loadSteps(c["release_steps"].toArray());
+            }
         } else {
             node.type = KeyNodeType::Tap;
         }
@@ -1825,6 +2141,31 @@ int KeymapperOverlay::findNodeAt(const QPointF &pos) const
             qreal ex = m_nodes[i].endRelX * width();
             qreal ey = m_nodes[i].endRelY * height();
             if ((pos.x() - ex) * (pos.x() - ex) + (pos.y() - ey) * (pos.y() - ey) <= 16.0 * 16.0) {
+                return i;
+            }
+        }
+
+        if (m_nodes[i].type == KeyNodeType::Macro && m_selectedNodeIndex == i) {
+            auto hitsMacroList = [&](const QVector<KeyBindingNode::MacroStepItem> &steps) -> bool {
+                for (const auto &st : steps) {
+                    for (const auto &act : st.actions) {
+                        qreal ax = act.relX * width();
+                        qreal ay = act.relY * height();
+                        if ((pos.x() - ax) * (pos.x() - ax) + (pos.y() - ay) * (pos.y() - ay) <= 18.0 * 18.0) {
+                            return true;
+                        }
+                        if (act.kind == KeyBindingNode::MacroActionItem::Kind::Swipe) {
+                            qreal ex = act.endRelX * width();
+                            qreal ey = act.endRelY * height();
+                            if ((pos.x() - ex) * (pos.x() - ex) + (pos.y() - ey) * (pos.y() - ey) <= 16.0 * 16.0) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+                return false;
+            };
+            if (hitsMacroList(m_nodes[i].pressSteps) || hitsMacroList(m_nodes[i].releaseSteps)) {
                 return i;
             }
         }
@@ -1944,6 +2285,52 @@ void KeymapperOverlay::mousePressEvent(QMouseEvent *event)
                 m_isDraggingSwipeEnd = false;
                 m_isDraggingFireBtn = false;
                 m_isResizingDpad = false;
+                m_isDraggingMacroAction = false;
+                m_isDraggingMacroSwipeEnd = false;
+                m_dragMacroStepIdx = -1;
+                m_dragMacroActIdx = -1;
+
+                if (m_nodes[idx].type == KeyNodeType::Macro) {
+                    auto checkMacroHit = [&](QVector<KeyBindingNode::MacroStepItem> &steps, bool isRel) -> bool {
+                        for (int sIdx = 0; sIdx < steps.size(); ++sIdx) {
+                            for (int aIdx = 0; aIdx < steps[sIdx].actions.size(); ++aIdx) {
+                                auto &act = steps[sIdx].actions[aIdx];
+                                if (act.kind == KeyBindingNode::MacroActionItem::Kind::Swipe) {
+                                    qreal ex = act.endRelX * width();
+                                    qreal ey = act.endRelY * height();
+                                    if ((event->position().x() - ex) * (event->position().x() - ex) +
+                                        (event->position().y() - ey) * (event->position().y() - ey) <= 16.0 * 16.0) {
+                                        m_isDraggingMacroSwipeEnd = true;
+                                        m_dragMacroIsRelease = isRel;
+                                        m_dragMacroStepIdx = sIdx;
+                                        m_dragMacroActIdx = aIdx;
+                                        m_dragOffset = event->position() - QPointF(ex, ey);
+                                        return true;
+                                    }
+                                }
+                                qreal ax = act.relX * width();
+                                qreal ay = act.relY * height();
+                                if ((event->position().x() - ax) * (event->position().x() - ax) +
+                                    (event->position().y() - ay) * (event->position().y() - ay) <= 18.0 * 18.0) {
+                                    m_isDraggingMacroAction = true;
+                                    m_dragMacroIsRelease = isRel;
+                                    m_dragMacroStepIdx = sIdx;
+                                    m_dragMacroActIdx = aIdx;
+                                    m_dragOffset = event->position() - QPointF(ax, ay);
+                                    return true;
+                                }
+                            }
+                        }
+                        return false;
+                    };
+                    if (checkMacroHit(m_nodes[idx].pressSteps, false) ||
+                        checkMacroHit(m_nodes[idx].releaseSteps, true)) {
+                        setCursor(Qt::ClosedHandCursor);
+                        update();
+                        event->accept();
+                        return;
+                    }
+                }
 
                 if (m_nodes[idx].type == KeyNodeType::Dpad) {
                     qreal hx = m_nodes[idx].relX * width() + m_nodes[idx].radius * 0.72;
@@ -2062,6 +2449,30 @@ void KeymapperOverlay::mouseMoveEvent(QMouseEvent *event)
             } else if (m_isDraggingFireBtn) {
                 m_nodes[m_selectedNodeIndex].fireRelX = relX;
                 m_nodes[m_selectedNodeIndex].fireRelY = relY;
+            } else if (m_isDraggingMacroAction && m_nodes[m_selectedNodeIndex].type == KeyNodeType::Macro) {
+                auto &sList = m_dragMacroIsRelease ? m_nodes[m_selectedNodeIndex].releaseSteps
+                                                   : m_nodes[m_selectedNodeIndex].pressSteps;
+                if (m_dragMacroStepIdx >= 0 && m_dragMacroStepIdx < sList.size() &&
+                    m_dragMacroActIdx >= 0 && m_dragMacroActIdx < sList[m_dragMacroStepIdx].actions.size()) {
+                    auto &act = sList[m_dragMacroStepIdx].actions[m_dragMacroActIdx];
+                    qreal dx = relX - act.relX;
+                    qreal dy = relY - act.relY;
+                    act.relX = relX;
+                    act.relY = relY;
+                    if (act.kind == KeyBindingNode::MacroActionItem::Kind::Swipe) {
+                        act.endRelX = qBound(0.02, act.endRelX + dx, 0.98);
+                        act.endRelY = qBound(0.02, act.endRelY + dy, 0.98);
+                    }
+                }
+            } else if (m_isDraggingMacroSwipeEnd && m_nodes[m_selectedNodeIndex].type == KeyNodeType::Macro) {
+                auto &sList = m_dragMacroIsRelease ? m_nodes[m_selectedNodeIndex].releaseSteps
+                                                   : m_nodes[m_selectedNodeIndex].pressSteps;
+                if (m_dragMacroStepIdx >= 0 && m_dragMacroStepIdx < sList.size() &&
+                    m_dragMacroActIdx >= 0 && m_dragMacroActIdx < sList[m_dragMacroStepIdx].actions.size()) {
+                    auto &act = sList[m_dragMacroStepIdx].actions[m_dragMacroActIdx];
+                    act.endRelX = relX;
+                    act.endRelY = relY;
+                }
             } else if (m_isDraggingSwipeEnd) {
                 m_nodes[m_selectedNodeIndex].endRelX = relX;
                 m_nodes[m_selectedNodeIndex].endRelY = relY;
@@ -2187,6 +2598,8 @@ void KeymapperOverlay::mouseReleaseEvent(QMouseEvent *event)
                 m_isDraggingSwipeEnd = false;
                 m_isDraggingFireBtn = false;
                 m_isResizingDpad = false;
+                m_isDraggingMacroAction = false;
+                m_isDraggingMacroSwipeEnd = false;
                 setCursor(Qt::OpenHandCursor);
                 update();
                 event->accept();
@@ -2604,6 +3017,46 @@ void KeymapperOverlay::paintEvent(QPaintEvent *event)
                 p.setPen(QColor("#F472B6"));
                 QFont sf = p.font(); sf.setPointSize(7); sf.setBold(false); p.setFont(sf);
                 p.drawText(subRect, Qt::AlignCenter, "⏺ Macro");
+
+                if (isSelected) {
+                    auto drawMacroActions = [&](const QVector<KeyBindingNode::MacroStepItem> &steps, bool isRel) {
+                        QColor col = isRel ? QColor("#F59E0B") : QColor("#00FF66");
+                        QString prefix = isRel ? "R" : "P";
+                        for (int sIdx = 0; sIdx < steps.size(); ++sIdx) {
+                            for (int aIdx = 0; aIdx < steps[sIdx].actions.size(); ++aIdx) {
+                                const auto &act = steps[sIdx].actions[aIdx];
+                                qreal ax = act.relX * w;
+                                qreal ay = act.relY * h;
+
+                                // Dashed guide line from Macro center to action
+                                p.setPen(QPen(QColor(col.red(), col.green(), col.blue(), 80), 1.0, Qt::DashLine));
+                                p.drawLine(QPointF(cx, cy), QPointF(ax, ay));
+
+                                if (act.kind == KeyBindingNode::MacroActionItem::Kind::Swipe) {
+                                    qreal ex = act.endRelX * w;
+                                    qreal ey = act.endRelY * h;
+                                    p.setPen(QPen(col, 2.5, Qt::SolidLine, Qt::RoundCap));
+                                    p.drawLine(QPointF(ax, ay), QPointF(ex, ey));
+
+                                    p.setBrush(col);
+                                    p.setPen(QPen(Theme::ColorTextPrimary, 1.2));
+                                    p.drawEllipse(QPointF(ex, ey), 8, 8);
+                                }
+
+                                p.setBrush(QColor(17, 24, 39, 235));
+                                p.setPen(QPen(col, 1.8));
+                                p.drawEllipse(QPointF(ax, ay), 15, 15);
+
+                                p.setPen(col);
+                                QFont af = p.font(); af.setPointSize(7); af.setBold(true); p.setFont(af);
+                                p.drawText(QRectF(ax - 15, ay - 15, 30, 30), Qt::AlignCenter,
+                                           QString("%1%2-%3").arg(prefix).arg(sIdx + 1).arg(aIdx + 1));
+                            }
+                        }
+                    };
+                    drawMacroActions(node.pressSteps, false);
+                    drawMacroActions(node.releaseSteps, true);
+                }
                 break;
             }
 

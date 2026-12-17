@@ -136,6 +136,12 @@ private:
     bool    m_isDraggingSwipeEnd = false;
     bool    m_isDraggingFireBtn  = false;
     bool    m_isResizingDpad     = false;
+    bool    m_isDraggingMacroAction    = false;
+    bool    m_isDraggingMacroSwipeEnd  = false;
+    bool    m_dragMacroIsRelease       = false;
+    int     m_dragMacroStepIdx         = -1;
+    int     m_dragMacroActIdx          = -1;
+    int     m_macroActiveTab           = 0; // 0: On Press, 1: On Release
     QPointF m_dragOffset;
 
     // Quick creation via click/drag on empty canvas in Edit mode

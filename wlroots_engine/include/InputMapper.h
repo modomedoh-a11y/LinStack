@@ -117,6 +117,35 @@ struct SmartCastConfig {
     float sensitivity = 1.5f;
 };
 
+enum class MacroActionKind {
+    Tap = 1,
+    Swipe = 2,
+};
+
+struct MacroActionConfig {
+    MacroActionKind kind = MacroActionKind::Tap;
+    float relX = 0.5f;
+    float relY = 0.5f;
+    float endRelX = 0.5f;
+    float endRelY = 0.3f;
+    int durationMs = 60;
+};
+
+struct MacroStepConfig {
+    int delayMs = 0;
+    std::vector<MacroActionConfig> actions;
+};
+
+struct MacroNodeConfig {
+    std::string id;
+    uint32_t scanCode = 0;
+    int mouseButton = 0;
+    bool stopPressOnRelease = true;
+    bool repeatWhileHeld = false;
+    std::vector<MacroStepConfig> pressSteps;
+    std::vector<MacroStepConfig> releaseSteps;
+};
+
 class InputMapper {
 public:
     explicit InputMapper(struct wlr_seat *seat = nullptr,
@@ -170,11 +199,13 @@ public:
         m_freeLookNodes.clear();
         m_swipeNodes.clear();
         m_smartCastNodes.clear();
+        m_macroNodes.clear();
     }
     void addBurstNode(const BurstTapConfig &b) { m_burstNodes.push_back(b); }
     void addFreeLookNode(const FreeLookConfig &fl) { m_freeLookNodes.push_back(fl); }
     void addSwipeNode(const SwipeConfig &sw) { m_swipeNodes.push_back(sw); }
     void addSmartCastNode(const SmartCastConfig &sc) { m_smartCastNodes.push_back(sc); }
+    void addMacroNode(const MacroNodeConfig &m) { m_macroNodes.push_back(m); }
 
     const std::vector<KeyNode>& getTapNodes() const { return m_tapNodes; }
     const DpadConfig& getDpad() const { return m_dpad; }
@@ -202,6 +233,7 @@ private:
     std::vector<FreeLookConfig> m_freeLookNodes;
     std::vector<SwipeConfig> m_swipeNodes;
     std::vector<SmartCastConfig> m_smartCastNodes;
+    std::vector<MacroNodeConfig> m_macroNodes;
 
     std::set<uint32_t> m_heldScanCodes;
     std::set<int32_t> m_activeSlots;
@@ -267,6 +299,28 @@ private:
     };
     bool m_smartCasting = false;
     std::vector<ActiveSmartCast> m_activeSmartCasts;
+
+    struct ActiveMacroAction {
+        MacroActionConfig cfg;
+        int32_t slot = -1;
+        bool finished = false;
+    };
+
+    struct ActiveMacroRun {
+        std::string nodeId;
+        uint32_t triggerKey = 0; // scanCode or (0x10000 + mouseButton)
+        bool isReleasePhase = false;
+        bool repeatWhileHeld = false;
+        std::vector<MacroStepConfig> steps;
+        size_t stepIndex = 0;
+        bool waitingDelay = true;
+        uint32_t phaseStartMs = 0;
+        std::vector<ActiveMacroAction> runningActions;
+    };
+    std::vector<ActiveMacroRun> m_activeMacros;
+
+    void startMacroSequence(const MacroNodeConfig &cfg, uint32_t triggerKey, bool isReleasePhase, struct wlr_surface *surface);
+    void cancelMacroPressSequences(const std::string &nodeId, uint32_t now);
 };
 
 #endif // INPUT_MAPPER_H

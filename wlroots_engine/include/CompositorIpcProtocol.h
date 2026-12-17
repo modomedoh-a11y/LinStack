@@ -215,6 +215,26 @@ enum class ProfileNodeKind : uint32_t {
     FreeLook = 4,
     Swipe = 5,
     SmartCast = 6,
+    Macro = 7,
+};
+
+enum class SerializedMacroActionKind : uint32_t {
+    Tap = 1,
+    Swipe = 2,
+};
+
+struct SerializedMacroAction {
+    uint32_t kind;
+    float relX;
+    float relY;
+    float endRelX;
+    float endRelY;
+    int32_t durationMs;
+};
+
+struct SerializedMacroStep {
+    int32_t delayMs;
+    uint32_t actionCount;
 };
 
 struct SerializedProfileNode {
@@ -233,12 +253,16 @@ struct SerializedProfileNode {
     int32_t burstHz;
     int32_t durationMs;
     uint8_t acceleration;
-    uint8_t reserved[3];
+    uint8_t stopPressOnRelease;
+    uint8_t repeatWhileHeld;
+    uint8_t reserved;
     int32_t tweak;
     uint32_t suspendScanCode;
     int32_t suspendMouseButton;
     int32_t aimProfile;
     uint32_t pathPointCount;
+    uint32_t pressStepCount;
+    uint32_t releaseStepCount;
     char id[64];
 };
 

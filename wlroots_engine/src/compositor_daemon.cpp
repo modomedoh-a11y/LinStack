@@ -593,6 +593,53 @@ private:
                     m_inputMapper->addSmartCastNode(sc);
                     break;
                 }
+                case ProfileNodeKind::Macro: {
+                    MacroNodeConfig mc;
+                    mc.id = sn.id;
+                    mc.scanCode = sn.scanCode;
+                    mc.mouseButton = sn.mouseButton;
+                    mc.stopPressOnRelease = (sn.stopPressOnRelease != 0);
+                    mc.repeatWhileHeld = (sn.repeatWhileHeld != 0);
+
+                    size_t mOff = offset + pathBytes;
+                    auto parseSteps = [&](uint32_t stepCount, std::vector<MacroStepConfig> &outSteps) -> bool {
+                        for (uint32_t s = 0; s < stepCount; ++s) {
+                            if (mOff + sizeof(SerializedMacroStep) > payload.size()) return false;
+                            SerializedMacroStep sms{};
+                            std::memcpy(&sms, payload.data() + mOff, sizeof(sms));
+                            mOff += sizeof(SerializedMacroStep);
+
+                            MacroStepConfig stepCfg;
+                            stepCfg.delayMs = sms.delayMs;
+                            for (uint32_t a = 0; a < sms.actionCount; ++a) {
+                                if (mOff + sizeof(SerializedMacroAction) > payload.size()) return false;
+                                SerializedMacroAction sma{};
+                                std::memcpy(&sma, payload.data() + mOff, sizeof(sma));
+                                mOff += sizeof(SerializedMacroAction);
+
+                                MacroActionConfig actCfg;
+                                actCfg.kind = (sma.kind == static_cast<uint32_t>(SerializedMacroActionKind::Swipe))
+                                                  ? MacroActionKind::Swipe
+                                                  : MacroActionKind::Tap;
+                                actCfg.relX = sma.relX;
+                                actCfg.relY = sma.relY;
+                                actCfg.endRelX = sma.endRelX;
+                                actCfg.endRelY = sma.endRelY;
+                                actCfg.durationMs = sma.durationMs;
+                                stepCfg.actions.push_back(actCfg);
+                            }
+                            outSteps.push_back(std::move(stepCfg));
+                        }
+                        return true;
+                    };
+
+                    if (parseSteps(sn.pressStepCount, mc.pressSteps) &&
+                        parseSteps(sn.releaseStepCount, mc.releaseSteps)) {
+                        m_inputMapper->addMacroNode(mc);
+                    }
+                    offset = mOff - pathBytes;
+                    break;
+                }
             }
             offset += pathBytes;
         }

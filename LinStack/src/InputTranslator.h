@@ -89,7 +89,26 @@ struct KeyBindingNode {
     qreal castRadius = 160.0;
     bool isCasting = false;
 
-    // For Macro (ScriptEngine sequence)
+    // Visual Parallel Step Macro (On Press & On Release)
+    struct MacroActionItem {
+        enum class Kind { Tap = 1, Swipe = 2 };
+        Kind kind = Kind::Tap;
+        qreal relX = 0.5;
+        qreal relY = 0.5;
+        qreal endRelX = 0.5;
+        qreal endRelY = 0.35;
+        int durationMs = 60;
+    };
+
+    struct MacroStepItem {
+        int delayMs = 0;
+        QVector<MacroActionItem> actions;
+    };
+
+    bool stopPressOnRelease = true;
+    bool repeatWhileHeld = false;
+    QVector<MacroStepItem> pressSteps;
+    QVector<MacroStepItem> releaseSteps;
     QString macroScript;
 
     int touchSlot = -1;

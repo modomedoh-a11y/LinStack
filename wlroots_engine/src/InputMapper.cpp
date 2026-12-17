@@ -228,6 +228,164 @@ void InputMapper::tick(struct wlr_surface *surface) {
             ++it;
         }
     }
+
+    // 3. Parallel Step Macro Execution
+    bool anyMacroTouch = false;
+    for (auto mit = m_activeMacros.begin(); mit != m_activeMacros.end(); ) {
+        if (mit->stepIndex >= mit->steps.size()) {
+            if (mit->repeatWhileHeld && !mit->isReleasePhase &&
+                ((mit->triggerKey < 0x10000 && m_heldScanCodes.count(mit->triggerKey) > 0))) {
+                mit->stepIndex = 0;
+                mit->waitingDelay = true;
+                mit->phaseStartMs = now;
+            } else {
+                mit = m_activeMacros.erase(mit);
+                continue;
+            }
+        }
+
+        const MacroStepConfig &step = mit->steps[mit->stepIndex];
+
+        if (mit->waitingDelay) {
+            uint32_t delay = static_cast<uint32_t>(std::max(0, step.delayMs));
+            if (now - mit->phaseStartMs < delay) {
+                ++mit;
+                continue;
+            }
+            // Delay elapsed -> launch ALL actions in this step simultaneously in parallel!
+            mit->waitingDelay = false;
+            mit->phaseStartMs = now;
+            mit->runningActions.clear();
+
+            for (const auto &act : step.actions) {
+                ActiveMacroAction aa;
+                aa.cfg = act;
+                aa.slot = allocateSlot();
+                aa.finished = false;
+                double sx = std::clamp(static_cast<double>(act.relX * m_androidWidth), 1.0, static_cast<double>(m_androidWidth - 2));
+                double sy = std::clamp(static_cast<double>(act.relY * m_androidHeight), 1.0, static_cast<double>(m_androidHeight - 2));
+                wlr_bridge_seat_touch_notify_down(m_seat, rootSurf, now, aa.slot, sx, sy);
+                anyMacroTouch = true;
+                mit->runningActions.push_back(aa);
+            }
+            if (mit->runningActions.empty()) {
+                mit->stepIndex++;
+                mit->waitingDelay = true;
+                mit->phaseStartMs = now;
+            }
+            ++mit;
+            continue;
+        }
+
+        // Step is currently executing its parallel actions
+        uint32_t elapsed = now - mit->phaseStartMs;
+        bool allFinished = true;
+
+        for (auto &aa : mit->runningActions) {
+            if (aa.finished) continue;
+            uint32_t dur = static_cast<uint32_t>(std::max(16, aa.cfg.durationMs));
+            float prog = std::clamp(static_cast<float>(elapsed) / static_cast<float>(dur), 0.0f, 1.0f);
+
+            if (aa.cfg.kind == MacroActionKind::Swipe) {
+                float rx = aa.cfg.relX + (aa.cfg.endRelX - aa.cfg.relX) * prog;
+                float ry = aa.cfg.relY + (aa.cfg.endRelY - aa.cfg.relY) * prog;
+                double ax = std::clamp(static_cast<double>(rx * m_androidWidth), 1.0, static_cast<double>(m_androidWidth - 2));
+                double ay = std::clamp(static_cast<double>(ry * m_androidHeight), 1.0, static_cast<double>(m_androidHeight - 2));
+                wlr_bridge_seat_touch_notify_motion(m_seat, now, aa.slot, ax, ay);
+                anyMacroTouch = true;
+            }
+
+            if (prog >= 1.0f) {
+                wlr_bridge_seat_touch_notify_up(m_seat, now, aa.slot);
+                releaseSlot(aa.slot);
+                aa.slot = -1;
+                aa.finished = true;
+                anyMacroTouch = true;
+            } else {
+                allFinished = false;
+            }
+        }
+
+        if (allFinished) {
+            mit->runningActions.clear();
+            mit->stepIndex++;
+            mit->waitingDelay = true;
+            mit->phaseStartMs = now;
+        }
+        ++mit;
+    }
+
+    if (anyMacroTouch) {
+        wlr_bridge_seat_touch_notify_frame(m_seat);
+    }
+}
+
+void InputMapper::startMacroSequence(const MacroNodeConfig &cfg, uint32_t triggerKey, bool isReleasePhase, struct wlr_surface *surface) {
+    const auto &steps = isReleasePhase ? cfg.releaseSteps : cfg.pressSteps;
+    if (steps.empty() || !m_seat || !surface) return;
+
+    struct wlr_surface *rootSurf = wlr_bridge_surface_get_root_surface(surface);
+    if (!rootSurf) rootSurf = surface;
+    uint32_t now = getTimestampMs();
+
+    ActiveMacroRun run;
+    run.nodeId = cfg.id;
+    run.triggerKey = triggerKey;
+    run.isReleasePhase = isReleasePhase;
+    run.repeatWhileHeld = (!isReleasePhase && cfg.repeatWhileHeld);
+    run.steps = steps;
+    run.stepIndex = 0;
+    run.waitingDelay = true;
+    run.phaseStartMs = now;
+
+    // If first step has 0ms delay, start its parallel actions immediately with zero latency
+    if (run.steps[0].delayMs <= 0) {
+        run.waitingDelay = false;
+        bool anyDown = false;
+        for (const auto &act : run.steps[0].actions) {
+            ActiveMacroAction aa;
+            aa.cfg = act;
+            aa.slot = allocateSlot();
+            aa.finished = false;
+            double sx = std::clamp(static_cast<double>(act.relX * m_androidWidth), 1.0, static_cast<double>(m_androidWidth - 2));
+            double sy = std::clamp(static_cast<double>(act.relY * m_androidHeight), 1.0, static_cast<double>(m_androidHeight - 2));
+            wlr_bridge_seat_touch_notify_down(m_seat, rootSurf, now, aa.slot, sx, sy);
+            anyDown = true;
+            run.runningActions.push_back(aa);
+        }
+        if (anyDown) {
+            wlr_bridge_seat_touch_notify_frame(m_seat);
+        }
+        if (run.runningActions.empty()) {
+            run.stepIndex = 1;
+            run.waitingDelay = true;
+        }
+    }
+
+    m_activeMacros.push_back(std::move(run));
+}
+
+void InputMapper::cancelMacroPressSequences(const std::string &nodeId, uint32_t now) {
+    bool anyUp = false;
+    for (auto it = m_activeMacros.begin(); it != m_activeMacros.end(); ) {
+        if (!it->isReleasePhase && it->nodeId == nodeId) {
+            for (auto &aa : it->runningActions) {
+                if (!aa.finished && aa.slot >= 0) {
+                    wlr_bridge_seat_touch_notify_up(m_seat, now, aa.slot);
+                    releaseSlot(aa.slot);
+                    aa.slot = -1;
+                    aa.finished = true;
+                    anyUp = true;
+                }
+            }
+            it = m_activeMacros.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    if (anyUp && m_seat) {
+        wlr_bridge_seat_touch_notify_frame(m_seat);
+    }
 }
 
 void InputMapper::updateDpad(struct wlr_surface *surface) {
@@ -487,6 +645,15 @@ bool InputMapper::handleScanCodeDown(uint32_t scanCode, struct wlr_surface *surf
         wlr_bridge_seat_touch_notify_frame(m_seat);
     }
 
+    // 4.5 Macro On-Press
+    for (const auto &mc : m_macroNodes) {
+        if (mc.scanCode == scanCode) {
+            cancelMacroPressSequences(mc.id, now);
+            startMacroSequence(mc, scanCode, false, surface);
+            handled = true;
+        }
+    }
+
     // 5. Tap (trigger all Tap buttons bound to this key simultaneously)
     if (m_scanCodeToSlots.find(scanCode) == m_scanCodeToSlots.end()) {
         std::vector<int32_t> slots;
@@ -597,6 +764,19 @@ bool InputMapper::handleScanCodeUp(uint32_t scanCode, struct wlr_surface *surfac
     }
     m_smartCasting = !m_activeSmartCasts.empty();
 
+    // Macro On-Release
+    for (const auto &mc : m_macroNodes) {
+        if (mc.scanCode == scanCode) {
+            if (mc.stopPressOnRelease) {
+                cancelMacroPressSequences(mc.id, now);
+            }
+            if (!mc.releaseSteps.empty() && surface) {
+                startMacroSequence(mc, scanCode, true, surface);
+            }
+            handled = true;
+        }
+    }
+
     // Tap release (release all Tap buttons bound to this key)
     auto it = m_scanCodeToSlots.find(scanCode);
     if (it != m_scanCodeToSlots.end()) {
@@ -701,6 +881,14 @@ bool InputMapper::handleMappedMouseDown(int button, struct wlr_surface *surface)
         wlr_bridge_seat_touch_notify_frame(m_seat);
     }
 
+    for (const auto &mc : m_macroNodes) {
+        if (mc.mouseButton == button) {
+            cancelMacroPressSequences(mc.id, now);
+            startMacroSequence(mc, pseudoKey, false, surface);
+            handled = true;
+        }
+    }
+
     if (m_mouseBtnToSlots.find(button) == m_mouseBtnToSlots.end()) {
         std::vector<int32_t> slots;
         for (const auto &node : m_tapNodes) {
@@ -784,6 +972,18 @@ bool InputMapper::handleMappedMouseUp(int button, struct wlr_surface *surface) {
     }
     if (anyScUp) wlr_bridge_seat_touch_notify_frame(m_seat);
     m_smartCasting = !m_activeSmartCasts.empty();
+
+    for (const auto &mc : m_macroNodes) {
+        if (mc.mouseButton == button) {
+            if (mc.stopPressOnRelease) {
+                cancelMacroPressSequences(mc.id, now);
+            }
+            if (!mc.releaseSteps.empty() && surface) {
+                startMacroSequence(mc, pseudoKey, true, surface);
+            }
+            handled = true;
+        }
+    }
 
     auto it = m_mouseBtnToSlots.find(button);
     if (it != m_mouseBtnToSlots.end()) {
