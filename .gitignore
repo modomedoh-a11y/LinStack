@@ -90,3 +90,7 @@ folder_structure.txt
 bundle.py
 structure.sh
 rebrand.py
+
+bundle.txt
+
+!LinStack/LinStack_core/Makefile
