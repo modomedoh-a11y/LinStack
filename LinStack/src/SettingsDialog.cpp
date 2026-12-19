@@ -1183,16 +1183,6 @@ QWidget *SettingsDialog::createLinStackScriptsTab()
             "Lightweight open-source replacement for Google Play Services with lower RAM/CPU usage, plus Aurora Store and Aurora Droid."
         },
         {
-            "libndk",
-            "ARM Translation (libndk)",
-            "ARM-to-x86_64 translation layer by Google — recommended for running ARM Android games on x86_64 CPUs (especially AMD)."
-        },
-        {
-            "libhoudini",
-            "ARM Translation (libhoudini)",
-            "Intel proprietary ARM-to-x86_64 binary translation layer — optimized for Intel CPUs to run ARM/ARM64 Android apps and games."
-        },
-        {
             "magisk",
             "Magisk Root (Magisk Delta)",
             "Installs Magisk Delta into the LinStack system overlay for root access, Zygisk modules, and root hiding."
@@ -1266,6 +1256,95 @@ QWidget *SettingsDialog::createLinStackScriptsTab()
 
     for (const auto &spec : standardPackages) {
         scrollLayout->addWidget(createItemRow(scrollContent, spec, false));
+    }
+
+    {
+        QFile cpuFile(QStringLiteral("/proc/cpuinfo"));
+        if (cpuFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            const QByteArray cpuInfo = cpuFile.readAll();
+            if (cpuInfo.contains("AuthenticAMD") && !cpuInfo.contains("GenuineIntel")) {
+                m_recommendedArmBridge = QStringLiteral("libndk");
+            }
+        }
+        m_lastUninstalledArmChoice = m_recommendedArmBridge;
+
+        auto *armRow = new QFrame(scrollContent);
+        armRow->setStyleSheet(
+            "QFrame { background-color: #0D121D; border: 1px solid #1F2937; border-radius: 6px; }"
+            "QFrame:hover { border-color: #10B981; background-color: #111827; }"
+        );
+        auto *armOuter = new QVBoxLayout(armRow);
+        armOuter->setContentsMargins(12, 8, 10, 8);
+        armOuter->setSpacing(5);
+
+        auto *armTop = new QHBoxLayout();
+        armTop->setSpacing(10);
+
+        auto *lblArmTitle = new QLabel(QStringLiteral("ARM Translation Layer"), armRow);
+        lblArmTitle->setStyleSheet("color: #F9FAFB; font-size: 12px; font-weight: 700; border: none; background: transparent;");
+        armTop->addWidget(lblArmTitle, 1);
+
+        m_comboArmBridge = new QComboBox(armRow);
+        m_comboArmBridge->addItem(QStringLiteral("libhoudini"), QStringLiteral("libhoudini"));
+        m_comboArmBridge->addItem(QStringLiteral("libndk"), QStringLiteral("libndk"));
+        const int defIdx = m_comboArmBridge->findData(m_recommendedArmBridge);
+        m_comboArmBridge->setCurrentIndex(defIdx >= 0 ? defIdx : 0);
+        m_comboArmBridge->setStyleSheet(
+            "QComboBox { background-color: #161F30; color: #F9FAFB; border: 1px solid #1F2937; border-radius: 5px; padding: 3px 8px; min-width: 118px; }"
+            "QComboBox:disabled { background-color: #111827; color: #6B7280; border-color: #1F2937; }"
+        );
+        armTop->addWidget(m_comboArmBridge);
+
+        m_btnArmBridgeAction = new QPushButton(QStringLiteral("Install"), armRow);
+        m_btnArmBridgeAction->setFixedSize(94, 28);
+        m_btnArmBridgeAction->setCursor(Qt::PointingHandCursor);
+        updateActionButtonStyle(m_btnArmBridgeAction, false, false);
+        armTop->addWidget(m_btnArmBridgeAction);
+
+        armOuter->addLayout(armTop);
+
+        m_lblArmBridgeHint = new QLabel(armRow);
+        m_lblArmBridgeHint->setWordWrap(true);
+        m_lblArmBridgeHint->setStyleSheet("color: #F59E0B; font-size: 10px; border: none; background: transparent;");
+        m_lblArmBridgeHint->hide();
+        armOuter->addWidget(m_lblArmBridgeHint);
+
+        auto updateHint = [this]() {
+            if (!m_comboArmBridge || !m_lblArmBridgeHint) return;
+            const QString chosen = m_comboArmBridge->currentData().toString();
+            if (m_comboArmBridge->isEnabled() &&
+                m_recommendedArmBridge == QStringLiteral("libhoudini") &&
+                chosen == QStringLiteral("libndk")) {
+                m_lblArmBridgeHint->setText(QStringLiteral("Hint: libhoudini is preferred for Intel processors."));
+                m_lblArmBridgeHint->show();
+            } else {
+                m_lblArmBridgeHint->hide();
+            }
+        };
+
+        connect(m_comboArmBridge, &QComboBox::currentIndexChanged, this, [this, updateHint](int) {
+            if (m_comboArmBridge && m_comboArmBridge->isEnabled()) {
+                m_lastUninstalledArmChoice = m_comboArmBridge->currentData().toString();
+            }
+            updateHint();
+        });
+
+        connect(m_btnArmBridgeAction, &QPushButton::clicked, this, [this]() {
+            if (!m_service || m_scriptBusy || !m_comboArmBridge) return;
+            const bool houdiniInstalled = m_service->isScriptComponentInstalled(QStringLiteral("libhoudini"));
+            const bool ndkInstalled = m_service->isScriptComponentInstalled(QStringLiteral("libndk"));
+            if (houdiniInstalled) {
+                m_service->uninstallScriptComponent(QStringLiteral("libhoudini"));
+            } else if (ndkInstalled) {
+                m_service->uninstallScriptComponent(QStringLiteral("libndk"));
+            } else {
+                const QString selected = m_comboArmBridge->currentData().toString();
+                m_lastUninstalledArmChoice = selected;
+                m_service->installScriptComponent(selected);
+            }
+        });
+
+        scrollLayout->addWidget(armRow);
     }
 
     // Bottom Dedicated Hack Section (below standard packages)
@@ -1416,6 +1495,43 @@ void SettingsDialog::refreshScriptStates()
         } else {
             btn->setEnabled(true);
             btn->setToolTip(m_scriptTooltips.value(id));
+        }
+    }
+
+    if (m_comboArmBridge && m_btnArmBridgeAction) {
+        const bool houdiniInstalled = m_service && m_service->isScriptComponentInstalled(QStringLiteral("libhoudini"));
+        const bool ndkInstalled = m_service && m_service->isScriptComponentInstalled(QStringLiteral("libndk"));
+        const bool anyInstalled = houdiniInstalled || ndkInstalled;
+
+        m_comboArmBridge->blockSignals(true);
+        if (anyInstalled) {
+            const int activeIdx = m_comboArmBridge->findData(
+                houdiniInstalled ? QStringLiteral("libhoudini") : QStringLiteral("libndk"));
+            if (activeIdx >= 0) m_comboArmBridge->setCurrentIndex(activeIdx);
+        } else {
+            const QString restoreId = m_lastUninstalledArmChoice.isEmpty()
+                ? m_recommendedArmBridge
+                : m_lastUninstalledArmChoice;
+            const int restoreIdx = m_comboArmBridge->findData(restoreId);
+            if (restoreIdx >= 0) m_comboArmBridge->setCurrentIndex(restoreIdx);
+        }
+        m_comboArmBridge->blockSignals(false);
+
+        const bool canInteract = !m_scriptBusy && m_service && scriptsInstalled;
+        m_comboArmBridge->setEnabled(canInteract && !anyInstalled);
+        m_btnArmBridgeAction->setEnabled(canInteract);
+        updateActionButtonStyle(m_btnArmBridgeAction, anyInstalled, false);
+
+        if (m_lblArmBridgeHint) {
+            const QString chosen = m_comboArmBridge->currentData().toString();
+            if (!anyInstalled &&
+                m_recommendedArmBridge == QStringLiteral("libhoudini") &&
+                chosen == QStringLiteral("libndk")) {
+                m_lblArmBridgeHint->setText(QStringLiteral("Hint: libhoudini is preferred for Intel processors."));
+                m_lblArmBridgeHint->show();
+            } else {
+                m_lblArmBridgeHint->hide();
+            }
         }
     }
 }

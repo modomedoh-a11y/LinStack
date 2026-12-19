@@ -139,6 +139,11 @@ private:
     QLabel       *m_lblDetectedAndroid = nullptr;
     QPushButton  *m_btnSetupVenv       = nullptr;
     QGroupBox    *m_hackGroup          = nullptr;
+    QComboBox    *m_comboArmBridge     = nullptr;
+    QPushButton  *m_btnArmBridgeAction = nullptr;
+    QLabel       *m_lblArmBridgeHint   = nullptr;
+    QString       m_recommendedArmBridge = QStringLiteral("libhoudini");
+    QString       m_lastUninstalledArmChoice;
     QLabel       *m_lblScriptsStatus   = nullptr;
     QProgressBar *m_progressScripts    = nullptr;
     QMap<QString, QPushButton*> m_scriptActionButtons;
