@@ -43,7 +43,7 @@ DMA-BUF OpenGL ES rendering, and low-latency input mapping.
 %autosetup -n Tarsia
 
 %build
-%cmake -S Tarsia -B build -DCMAKE_BUILD_TYPE=Release
+%cmake -S Tarsia -DCMAKE_BUILD_TYPE=Release
 %cmake_build
 
 %install

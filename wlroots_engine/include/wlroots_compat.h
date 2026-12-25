@@ -49,7 +49,9 @@
 #include <wlr/types/wlr_presentation_time.h>
 #include <wlr/types/wlr_viewporter.h>
 #include <wlr/types/wlr_single_pixel_buffer_v1.h>
+#if WLR_VERSION_MINOR >= 18
 #include <wlr/types/wlr_linux_drm_syncobj_v1.h>
+#endif
 #include <wlr/types/wlr_xdg_output_v1.h>
 #include <wlr/types/wlr_fractional_scale_v1.h>
 #include <wlr/types/wlr_pointer_constraints_v1.h>
