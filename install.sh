@@ -57,13 +57,13 @@ if [ -d /tmp/tarsia_venv_backup ]; then
 fi
 
 # 4. Resolve symlinks (cp -L) when copying local system.img and vendor.img into /opt/tarsia/resources/
-if [ -f "$SRC_DIR/resources/system.img" ] && [ ! -f "$OPT_DIR/resources/system.img" ]; then
+if [ -f "$SRC_DIR/resources/system.img" ]; then
     echo "Copying local system.img (resolving symlinks) to $OPT_DIR/resources/system.img..."
-    cp -L "$SRC_DIR/resources/system.img" "$OPT_DIR/resources/system.img"
+    cp -Lf "$SRC_DIR/resources/system.img" "$OPT_DIR/resources/system.img"
 fi
-if [ -f "$SRC_DIR/resources/vendor.img" ] && [ ! -f "$OPT_DIR/resources/vendor.img" ]; then
+if [ -f "$SRC_DIR/resources/vendor.img" ]; then
     echo "Copying local vendor.img (resolving symlinks) to $OPT_DIR/resources/vendor.img..."
-    cp -L "$SRC_DIR/resources/vendor.img" "$OPT_DIR/resources/vendor.img"
+    cp -Lf "$SRC_DIR/resources/vendor.img" "$OPT_DIR/resources/vendor.img"
 fi
 
 # Link into /var/lib/tarsia/images for container daemon

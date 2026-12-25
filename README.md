@@ -106,7 +106,7 @@ sudo tarsia init
 ```
 Or specify custom image URLs:
 ```bash
-sudo tarsia init -s <SYSTEM_IMAGE_OR_ZIP_URL> -v <VENDOR_IMAGE_OR_ZIP_URL>
+sudo tarsia init -c <SYSTEM_IMAGE_OR_ZIP_URL> -v <VENDOR_IMAGE_OR_ZIP_URL>
 ```
 
 ### Option 3: Offline / Manual Setup

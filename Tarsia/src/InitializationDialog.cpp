@@ -1,11 +1,7 @@
 /*
  * Tarsia - Native Android Gaming Environment for Linux
- * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/Tarsia/modomedoh-a11y/Tarsia>
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y)
+ * Licensed under GNU GPL v3.0
  */
 
 #include "InitializationDialog.h"
@@ -16,22 +12,30 @@
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QFormLayout>
-#include <QGroupBox>
 #include <QPainter>
 #include <QMouseEvent>
 #include <QFileInfo>
+#include <QFile>
 #include <QDir>
 #include <QRegularExpression>
 #include <QTimer>
 #include <QStandardPaths>
 #include <QScrollBar>
+#include <QMessageBox>
+#include <QCoreApplication>
 
-static const QString DEFAULT_SYS_URL =
+// ============================================================================
+// روابط الصور الافتراضية (Android 11 من SourceForge | Android 13 من Waydroid OTA)
+// ============================================================================
+static const QString A11_SYS_VANILLA =
     "https://sourceforge.net/projects/waydroid/files/images/system/lineage/waydroid_x86_64/lineage-18.1-20250628-VANILLA-waydroid_x86_64-system.zip/download";
-static const QString DEFAULT_VND_URL =
+static const QString A11_SYS_GAPPS =
+    "https://sourceforge.net/projects/waydroid/files/images/system/lineage/waydroid_x86_64/lineage-18.1-20250628-GAPPS-waydroid_x86_64-system.zip/download";
+static const QString A11_VENDOR =
     "https://sourceforge.net/projects/waydroid/files/images/vendor/waydroid_x86_64/lineage-18.1-20250628-MAINLINE-waydroid_x86_64-vendor.zip/download";
-static const QString HELPER_NOTICE_TEXT =
-    "These are links for Waydroid Lineage OS Android 11. You can enter your own Android image links, or copy system.img and vendor.img into /opt/tarsia/resources/ (after installation) or Tarsia/resources/ (before running install.sh), then click Init.";
+
+static const QString A13_OTA_SYSTEM = "https://ota.waydro.id/system";
+static const QString A13_OTA_VENDOR = "https://ota.waydro.id/vendor";
 
 InitializationDialog::InitializationDialog(QWidget *parent)
     : QDialog(parent)
@@ -40,7 +44,15 @@ InitializationDialog::InitializationDialog(QWidget *parent)
     setAttribute(Qt::WA_TranslucentBackground, false);
     setStyleSheet(Theme::cyberEmeraldStyleSheet());
 
-    resize(780, 560);
+    QFile cpuFile("/proc/cpuinfo");
+    if (cpuFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        const QByteArray cpuInfo = cpuFile.readAll();
+        if (cpuInfo.contains("AuthenticAMD") && !cpuInfo.contains("GenuineIntel")) {
+            m_recommendedArm = QStringLiteral("libndk");
+        }
+    }
+
+    resize(780, 570);
     setupUi();
 }
 
@@ -54,32 +66,73 @@ InitializationDialog::~InitializationDialog()
 
 QString InitializationDialog::systemImageUrl() const
 {
-    return m_editSystemUrl ? m_editSystemUrl->text().trimmed() : DEFAULT_SYS_URL;
+    return m_editSystemUrl ? m_editSystemUrl->text().trimmed() : A11_SYS_VANILLA;
 }
 
 QString InitializationDialog::vendorImageUrl() const
 {
-    return m_editVendorUrl ? m_editVendorUrl->text().trimmed() : DEFAULT_VND_URL;
+    return m_editVendorUrl ? m_editVendorUrl->text().trimmed() : A11_VENDOR;
+}
+
+void InitializationDialog::updateDefaultUrlsForSelection()
+{
+    if (!m_comboAndroidVer || !m_comboSystemType || !m_editSystemUrl || !m_editVendorUrl) return;
+    const QString ver = m_comboAndroidVer->currentData().toString();
+    const QString type = m_comboSystemType->currentData().toString();
+
+    if (ver == "13") {
+        m_editSystemUrl->setText(A13_OTA_SYSTEM);
+        m_editVendorUrl->setText(A13_OTA_VENDOR);
+    } else {
+        m_editSystemUrl->setText(type == "GAPPS" ? A11_SYS_GAPPS : A11_SYS_VANILLA);
+        m_editVendorUrl->setText(A11_VENDOR);
+    }
+}
+
+QString InitializationDialog::resolveScriptsDir() const
+{
+    const QString appDir = QCoreApplication::applicationDirPath();
+    const QStringList candidates = {
+        appDir + "/Tarsia_Scripts",
+        appDir + "/../Tarsia_Scripts",
+        appDir + "/../../Tarsia_Scripts",
+        QDir::currentPath() + "/Tarsia_Scripts",
+        "/opt/tarsia/Tarsia_Scripts",
+        PathResolver::userDataDir() + "/Tarsia_Scripts"
+    };
+    for (const QString &d : candidates) {
+        if (QFileInfo::exists(d + "/main.py")) {
+            return QDir::cleanPath(d);
+        }
+    }
+    return "/opt/tarsia/Tarsia_Scripts";
 }
 
 void InitializationDialog::setupUi()
 {
     auto *rootLayout = new QVBoxLayout(this);
     rootLayout->setContentsMargins(20, 20, 20, 20);
-    rootLayout->setSpacing(14);
+    rootLayout->setSpacing(12);
 
     // 1. Header Bar
     auto *headerLayout = new QHBoxLayout();
     headerLayout->setContentsMargins(0, 0, 0, 4);
 
-    auto *lblTitle = new QLabel("Tarsia Container Initialization", this);
+    auto *lblTitle = new QLabel("Tarsia Setup Wizard", this);
     QFont titleFont = lblTitle->font();
     titleFont.setPointSize(14);
     titleFont.setBold(true);
     lblTitle->setFont(titleFont);
     lblTitle->setStyleSheet("color: #00FF66; font-weight: bold;");
-
     headerLayout->addWidget(lblTitle);
+
+    m_lblStepBadge = new QLabel("Step 1 of 2: Android System Setup", this);
+    m_lblStepBadge->setStyleSheet(
+        "background-color: rgba(16, 185, 129, 0.16); color: #34D399; "
+        "border: 1px solid #10B981; border-radius: 5px; padding: 3px 10px; "
+        "font-size: 11px; font-weight: 700;"
+    );
+    headerLayout->addWidget(m_lblStepBadge);
     headerLayout->addStretch();
 
     auto *btnClose = new QPushButton("✕", this);
@@ -87,66 +140,194 @@ void InitializationDialog::setupUi()
     btnClose->setCursor(Qt::PointingHandCursor);
     btnClose->setStyleSheet("QPushButton { background-color: transparent; color: #9CA3AF; border: none; font-size: 14px; border-radius: 4px; }"
                             "QPushButton:hover { background-color: #EF4444; color: #FFFFFF; }");
-    connect(btnClose, &QPushButton::clicked, this, &QDialog::reject);
+    connect(btnClose, &QPushButton::clicked, this, [this]() {
+        if (m_currentStep == 2) {
+            handleSkipTranslation();
+        } else {
+            reject();
+        }
+    });
     headerLayout->addWidget(btnClose);
-
     rootLayout->addLayout(headerLayout);
 
-    // 2. Exact Helper Notice Banner
-    m_lblNotice = new QLabel(HELPER_NOTICE_TEXT, this);
-    m_lblNotice->setWordWrap(true);
-    m_lblNotice->setStyleSheet(
-        "QLabel {"
-        "  background-color: #161F30;"
-        "  color: #F9FAFB;"
-        "  border-left: 4px solid #10B981;"
-        "  border-radius: 4px;"
-        "  padding: 10px 14px;"
-        "  font-size: 12px;"
-        "  line-height: 1.4;"
-        "}"
+    // 2. Stacked Pages
+    m_stepStack = new QStackedWidget(this);
+
+    // --- PAGE 0: Step 1 (Android 11 / 13 + VANILLA / GAPPS + Collapsible URLs) ---
+    auto *page1 = new QWidget(m_stepStack);
+    auto *p1Layout = new QVBoxLayout(page1);
+    p1Layout->setContentsMargins(0, 0, 0, 0);
+    p1Layout->setSpacing(10);
+
+    auto *groupVer = new QGroupBox("Android Image Configuration", page1);
+    groupVer->setStyleSheet(
+        "QGroupBox { color: #10B981; font-weight: bold; border: 1px solid #1F2937; "
+        "border-radius: 6px; margin-top: 6px; padding-top: 12px; }"
+        "QGroupBox::title { subcontrol-origin: margin; left: 12px; padding: 0 4px; }"
     );
-    rootLayout->addWidget(m_lblNotice);
+    auto *verForm = new QFormLayout(groupVer);
+    verForm->setContentsMargins(14, 14, 14, 12);
+    verForm->setSpacing(10);
 
-    // 3. Image URLs Configuration Group
-    auto *groupUrls = new QGroupBox("Container Image URLs", this);
-    groupUrls->setStyleSheet(
-        "QGroupBox {"
-        "  color: #10B981;"
-        "  font-weight: bold;"
-        "  border: 1px solid #1F2937;"
-        "  border-radius: 6px;"
-        "  margin-top: 10px;"
-        "  padding-top: 12px;"
-        "}"
-        "QGroupBox::title {"
-        "  subcontrol-origin: margin;"
-        "  left: 12px;"
-        "  padding: 0 4px;"
-        "}"
+    auto *lblVer = new QLabel("Android Version:", groupVer);
+    lblVer->setStyleSheet("color: #9CA3AF; font-size: 12px;");
+    m_comboAndroidVer = new QComboBox(groupVer);
+    m_comboAndroidVer->addItem("Android 11 (LineageOS 18.1 — Lightest)", "11");
+    m_comboAndroidVer->addItem("Android 13 (LineageOS 20.0 — Latest Waydroid OTA)", "13");
+    m_comboAndroidVer->setStyleSheet(
+        "QComboBox { background-color: #0B0F19; color: #00FF66; border: 1px solid #10B981; "
+        "border-radius: 5px; padding: 6px 10px; font-weight: 700; }"
     );
+    verForm->addRow(lblVer, m_comboAndroidVer);
 
-    auto *formLayout = new QFormLayout(groupUrls);
-    formLayout->setContentsMargins(14, 14, 14, 14);
-    formLayout->setSpacing(10);
+    auto *lblType = new QLabel("System Type:", groupVer);
+    lblType->setStyleSheet("color: #9CA3AF; font-size: 12px;");
+    m_comboSystemType = new QComboBox(groupVer);
+    m_comboSystemType->addItem("VANILLA (Minimal Android — No GApps, Lighter & Faster)", "VANILLA");
+    m_comboSystemType->addItem("GAPPS (Includes Google Play Services & Play Store)", "GAPPS");
+    m_comboSystemType->setStyleSheet(
+        "QComboBox { background-color: #0B0F19; color: #F9FAFB; border: 1px solid #374151; "
+        "border-radius: 5px; padding: 6px 10px; font-weight: 600; }"
+    );
+    verForm->addRow(lblType, m_comboSystemType);
 
-    auto *lblSys = new QLabel("System URL:", this);
+    m_chkShowUrls = new QCheckBox("Show / Customize Image URLs (Advanced)", groupVer);
+    m_chkShowUrls->setChecked(false);
+    m_chkShowUrls->setStyleSheet("QCheckBox { color: #34D399; font-size: 11px; font-weight: 600; }");
+    verForm->addRow(QString(), m_chkShowUrls);
+
+    p1Layout->addWidget(groupVer);
+
+    // Hidden by default URL fields
+    m_groupUrls = new QGroupBox("System & Vendor URLs", page1);
+    m_groupUrls->setStyleSheet(
+        "QGroupBox { color: #10B981; font-weight: bold; border: 1px solid #1F2937; "
+        "border-radius: 6px; margin-top: 4px; padding-top: 12px; }"
+        "QGroupBox::title { subcontrol-origin: margin; left: 12px; padding: 0 4px; }"
+    );
+    auto *urlForm = new QFormLayout(m_groupUrls);
+    urlForm->setContentsMargins(14, 12, 14, 12);
+    urlForm->setSpacing(8);
+
+    auto *lblSys = new QLabel("System URL:", m_groupUrls);
     lblSys->setStyleSheet("color: #9CA3AF; font-size: 12px;");
-    m_editSystemUrl = new QLineEdit(this);
-    m_editSystemUrl->setText(DEFAULT_SYS_URL);
+    m_editSystemUrl = new QLineEdit(m_groupUrls);
+    m_editSystemUrl->setText(A11_SYS_VANILLA);
     m_editSystemUrl->setStyleSheet("QLineEdit { background-color: #0B0F19; color: #F9FAFB; border: 1px solid #1F2937; border-radius: 4px; padding: 6px; } QLineEdit:focus { border-color: #10B981; }");
-    formLayout->addRow(lblSys, m_editSystemUrl);
+    urlForm->addRow(lblSys, m_editSystemUrl);
 
-    auto *lblVnd = new QLabel("Vendor URL:", this);
+    auto *lblVnd = new QLabel("Vendor URL:", m_groupUrls);
     lblVnd->setStyleSheet("color: #9CA3AF; font-size: 12px;");
-    m_editVendorUrl = new QLineEdit(this);
-    m_editVendorUrl->setText(DEFAULT_VND_URL);
+    m_editVendorUrl = new QLineEdit(m_groupUrls);
+    m_editVendorUrl->setText(A11_VENDOR);
     m_editVendorUrl->setStyleSheet("QLineEdit { background-color: #0B0F19; color: #F9FAFB; border: 1px solid #1F2937; border-radius: 4px; padding: 6px; } QLineEdit:focus { border-color: #10B981; }");
-    formLayout->addRow(lblVnd, m_editVendorUrl);
+    urlForm->addRow(lblVnd, m_editVendorUrl);
 
-    rootLayout->addWidget(groupUrls);
+    m_groupUrls->setVisible(false);
+    p1Layout->addWidget(m_groupUrls);
 
-    // 4. Progress and Live Log
+    connect(m_chkShowUrls, &QCheckBox::toggled, m_groupUrls, &QGroupBox::setVisible);
+    connect(m_comboAndroidVer, &QComboBox::currentIndexChanged, this, [this](int) { updateDefaultUrlsForSelection(); });
+    connect(m_comboSystemType, &QComboBox::currentIndexChanged, this, [this](int) { updateDefaultUrlsForSelection(); });
+
+    auto *p1Footer = new QHBoxLayout();
+    m_btnCancel = new QPushButton("Cancel", page1);
+    m_btnCancel->setFixedWidth(110);
+    m_btnCancel->setCursor(Qt::PointingHandCursor);
+    m_btnCancel->setStyleSheet("QPushButton { background-color: #1E293B; color: #F9FAFB; border: 1px solid #374151; border-radius: 6px; padding: 8px; font-weight: bold; } QPushButton:hover { background-color: #374151; }");
+    connect(m_btnCancel, &QPushButton::clicked, this, &QDialog::reject);
+    p1Footer->addWidget(m_btnCancel);
+    p1Footer->addStretch();
+
+    m_btnInit = new QPushButton("Init & Next →", page1);
+    m_btnInit->setFixedWidth(160);
+    m_btnInit->setCursor(Qt::PointingHandCursor);
+    m_btnInit->setStyleSheet("QPushButton { background-color: #10B981; color: #0B0F19; border: none; border-radius: 6px; padding: 8px; font-weight: bold; } QPushButton:hover { background-color: #00FF66; } QPushButton:disabled { background-color: #374151; color: #6B7280; }");
+    connect(m_btnInit, &QPushButton::clicked, this, &InitializationDialog::handleStartInitialization);
+    p1Footer->addWidget(m_btnInit);
+    p1Layout->addLayout(p1Footer);
+
+    m_stepStack->addWidget(page1);
+
+    // --- PAGE 1: Step 2 (ARM Translation Layer) ---
+    auto *page2 = new QWidget(m_stepStack);
+    auto *p2Layout = new QVBoxLayout(page2);
+    p2Layout->setContentsMargins(0, 0, 0, 0);
+    p2Layout->setSpacing(10);
+
+    auto *armBanner = new QLabel(
+        "<b>ARM Binary Translation Layer (Recommended for Gaming &amp; Apps):</b><br>"
+        "Most Android games (Free Fire, PUBG, etc.) are compiled for ARM CPUs. Installing a translation bridge enables them to run smoothly on x86_64 Linux.",
+        page2
+    );
+    armBanner->setWordWrap(true);
+    armBanner->setStyleSheet(
+        "QLabel { background-color: #161F30; color: #F9FAFB; border-left: 4px solid #00FF66; "
+        "border-radius: 4px; padding: 10px 14px; font-size: 12px; line-height: 1.4; }"
+    );
+    p2Layout->addWidget(armBanner);
+
+    auto *groupArm = new QGroupBox("Select ARM Translation Bridge", page2);
+    groupArm->setStyleSheet(
+        "QGroupBox { color: #10B981; font-weight: bold; border: 1px solid #1F2937; "
+        "border-radius: 6px; margin-top: 8px; padding-top: 12px; }"
+        "QGroupBox::title { subcontrol-origin: margin; left: 12px; padding: 0 4px; }"
+    );
+    auto *armForm = new QVBoxLayout(groupArm);
+    armForm->setContentsMargins(14, 14, 14, 14);
+    armForm->setSpacing(8);
+
+    m_comboArmLayer = new QComboBox(groupArm);
+    m_comboArmLayer->addItem("libhoudini (Intel Houdini Bridge — Best for Intel CPUs)", "libhoudini");
+    m_comboArmLayer->addItem("libndk (Google NDK Translation — Best for AMD Ryzen CPUs)", "libndk");
+    int defIdx = m_comboArmLayer->findData(m_recommendedArm);
+    m_comboArmLayer->setCurrentIndex(defIdx >= 0 ? defIdx : 0);
+    m_comboArmLayer->setStyleSheet(
+        "QComboBox { background-color: #0B0F19; color: #00FF66; border: 1px solid #10B981; "
+        "border-radius: 5px; padding: 7px 10px; font-weight: 700; }"
+    );
+    armForm->addWidget(m_comboArmLayer);
+
+    m_lblArmHint = new QLabel(groupArm);
+    m_lblArmHint->setWordWrap(true);
+    m_lblArmHint->setStyleSheet("color: #34D399; font-size: 11px;");
+    auto updateArmHint = [this]() {
+        const QString sel = m_comboArmLayer->currentData().toString();
+        if (m_recommendedArm == "libhoudini" && sel == "libndk") {
+            m_lblArmHint->setStyleSheet("color: #F59E0B; font-size: 11px; font-weight: 600;");
+            m_lblArmHint->setText("⚠️ Note: Intel CPU detected — libhoudini is generally more stable on Intel hardware.");
+        } else {
+            m_lblArmHint->setStyleSheet("color: #34D399; font-size: 11px;");
+            m_lblArmHint->setText(QString("✔ Auto-selected %1 based on your host CPU architecture.").arg(m_recommendedArm));
+        }
+    };
+    updateArmHint();
+    connect(m_comboArmLayer, &QComboBox::currentIndexChanged, this, [updateArmHint](int) { updateArmHint(); });
+    armForm->addWidget(m_lblArmHint);
+
+    p2Layout->addWidget(groupArm);
+
+    auto *p2Footer = new QHBoxLayout();
+    m_btnSkipArm = new QPushButton("Skip", page2);
+    m_btnSkipArm->setFixedWidth(110);
+    m_btnSkipArm->setCursor(Qt::PointingHandCursor);
+    m_btnSkipArm->setStyleSheet("QPushButton { background-color: #1E293B; color: #F59E0B; border: 1px solid #F59E0B; border-radius: 6px; padding: 8px; font-weight: bold; } QPushButton:hover { background-color: rgba(245, 158, 11, 0.2); }");
+    connect(m_btnSkipArm, &QPushButton::clicked, this, &InitializationDialog::handleSkipTranslation);
+    p2Footer->addWidget(m_btnSkipArm);
+    p2Footer->addStretch();
+
+    m_btnInstallArm = new QPushButton("Install & Finish ✔", page2);
+    m_btnInstallArm->setFixedWidth(175);
+    m_btnInstallArm->setCursor(Qt::PointingHandCursor);
+    m_btnInstallArm->setStyleSheet("QPushButton { background-color: #10B981; color: #0B0F19; border: none; border-radius: 6px; padding: 8px; font-weight: bold; } QPushButton:hover { background-color: #00FF66; } QPushButton:disabled { background-color: #374151; color: #6B7280; }");
+    connect(m_btnInstallArm, &QPushButton::clicked, this, &InitializationDialog::handleInstallTranslation);
+    p2Footer->addWidget(m_btnInstallArm);
+    p2Layout->addLayout(p2Footer);
+
+    m_stepStack->addWidget(page2);
+    rootLayout->addWidget(m_stepStack);
+
+    // 3. Shared Progress and Live Log Console
     m_lblStatus = new QLabel("Ready to initialize container.", this);
     m_lblStatus->setStyleSheet("color: #34D399; font-weight: bold; font-size: 12px;");
     rootLayout->addWidget(m_lblStatus);
@@ -157,69 +338,24 @@ void InitializationDialog::setupUi()
     m_progressBar->setTextVisible(true);
     m_progressBar->setFixedHeight(16);
     m_progressBar->setStyleSheet(
-        "QProgressBar {"
-        "  background-color: #0B0F19;"
-        "  border: 1px solid #1F2937;"
-        "  border-radius: 8px;"
-        "  text-align: center;"
-        "  color: #F9FAFB;"
-        "  font-size: 10px;"
-        "}"
-        "QProgressBar::chunk {"
-        "  background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #059669, stop:1 #00FF66);"
-        "  border-radius: 7px;"
-        "}"
+        "QProgressBar { background-color: #0B0F19; border: 1px solid #1F2937; border-radius: 8px; text-align: center; color: #F9FAFB; font-size: 10px; }"
+        "QProgressBar::chunk { background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #059669, stop:1 #00FF66); border-radius: 7px; }"
     );
     rootLayout->addWidget(m_progressBar);
 
     m_logConsole = new QTextEdit(this);
     m_logConsole->setReadOnly(true);
     m_logConsole->setStyleSheet(
-        "QTextEdit {"
-        "  background-color: #0D121D;"
-        "  color: #10B981;"
-        "  font-family: monospace;"
-        "  font-size: 11px;"
-        "  border: 1px solid #1F2937;"
-        "  border-radius: 6px;"
-        "  padding: 8px;"
-        "}"
+        "QTextEdit { background-color: #0D121D; color: #10B981; font-family: monospace; font-size: 11px; border: 1px solid #1F2937; border-radius: 6px; padding: 8px; }"
     );
-    rootLayout->addWidget(m_logConsole);
-
-    // 5. Actions Footer
-    auto *footerLayout = new QHBoxLayout();
-    footerLayout->setContentsMargins(0, 6, 0, 0);
-
-    m_btnCancel = new QPushButton("Cancel", this);
-    m_btnCancel->setFixedWidth(110);
-    m_btnCancel->setCursor(Qt::PointingHandCursor);
-    m_btnCancel->setStyleSheet("QPushButton { background-color: #1E293B; color: #F9FAFB; border: 1px solid #374151; border-radius: 6px; padding: 8px; font-weight: bold; }"
-                              "QPushButton:hover { background-color: #374151; }");
-    connect(m_btnCancel, &QPushButton::clicked, this, &QDialog::reject);
-    footerLayout->addWidget(m_btnCancel);
-
-    footerLayout->addStretch();
-
-    m_btnInit = new QPushButton("Init Container", this);
-    m_btnInit->setFixedWidth(150);
-    m_btnInit->setCursor(Qt::PointingHandCursor);
-    m_btnInit->setStyleSheet("QPushButton { background-color: #10B981; color: #0B0F19; border: none; border-radius: 6px; padding: 8px; font-weight: bold; }"
-                            "QPushButton:hover { background-color: #00FF66; }"
-                            "QPushButton:disabled { background-color: #374151; color: #6B7280; }");
-    connect(m_btnInit, &QPushButton::clicked, this, &InitializationDialog::handleStartInitialization);
-    footerLayout->addWidget(m_btnInit);
-
-    rootLayout->addLayout(footerLayout);
+    rootLayout->addWidget(m_logConsole, 1);
 }
 
 void InitializationDialog::appendLog(const QString &text, const QString &color)
 {
     if (!m_logConsole) return;
-    QString formatted = text;
     if (!color.isEmpty()) {
-        formatted = QString("<span style=\"color:%1;\">%2</span>").arg(color, text.toHtmlEscaped());
-        m_logConsole->append(formatted);
+        m_logConsole->append(QString("<span style=\"color:%1;\">%2</span>").arg(color, text.toHtmlEscaped()));
     } else {
         m_logConsole->append(text);
     }
@@ -230,9 +366,16 @@ void InitializationDialog::handleStartInitialization()
 {
     if (m_isRunning) return;
 
+    m_currentStep = 1;
     m_isRunning = true;
+    m_selectedAndroidVer = m_comboAndroidVer->currentData().toString();
+    const QString sysType = m_comboSystemType->currentData().toString();
+
     m_btnInit->setEnabled(false);
     m_btnCancel->setEnabled(false);
+    m_comboAndroidVer->setEnabled(false);
+    m_comboSystemType->setEnabled(false);
+    m_chkShowUrls->setEnabled(false);
     m_editSystemUrl->setEnabled(false);
     m_editVendorUrl->setEnabled(false);
     m_progressBar->setValue(5);
@@ -240,36 +383,19 @@ void InitializationDialog::handleStartInitialization()
     QString resDir = PathResolver::resolveResourcesDir();
     QDir().mkpath(resDir);
 
-    QString sysPath = resDir + "/system.img";
-    QString vndPath = resDir + "/vendor.img";
+    m_lblStatus->setText(QString("Initializing Android %1 (%2) container...").arg(m_selectedAndroidVer, sysType));
+    appendLog(QString("[Step 1] Target: Android %1 (%2) | Resources: %3").arg(m_selectedAndroidVer, sysType, resDir), "#34D399");
 
-    bool hasLocalSys = QFileInfo::exists(sysPath) && QFileInfo(sysPath).size() > 0;
-    bool hasLocalVnd = QFileInfo::exists(vndPath) && QFileInfo(vndPath).size() > 0;
-
-    if (hasLocalSys && hasLocalVnd) {
-        m_lblStatus->setText("Found local images. Initializing container...");
-        appendLog(QString("[Step A/B] Found local system.img and vendor.img in %1.").arg(resDir), "#34D399");
-        appendLog("Skipping download; proceeding with local initialization.", "#34D399");
-        m_progressBar->setValue(40);
-    } else {
-        m_lblStatus->setText("Local images missing. Downloading and extracting...");
-        appendLog(QString("[Step A/C] Local images missing in %1. Starting smart download & extraction...").arg(resDir), "#F59E0B");
-        if (!hasLocalSys) appendLog("  - system.img is missing", "#F59E0B");
-        if (!hasLocalVnd) appendLog("  - vendor.img is missing", "#F59E0B");
-    }
-
-    // Build initialization command
     QStringList initArgs = {
         "init",
         "-f",
         "-i", resDir,
+        "-s", sysType,
         "-c", systemImageUrl(),
         "-v", vendorImageUrl()
     };
 
     QString exeProg = PathResolver::resolvetarsiaCommand(initArgs);
-
-    // Determine elevated runner (prefer pkexec, fallback to sudo or direct)
     QString runnerProg = "pkexec";
     QStringList runnerArgs;
 
@@ -277,13 +403,10 @@ void InitializationDialog::handleStartInitialization()
         runnerProg = exeProg;
         runnerArgs = initArgs;
     } else {
-        runnerArgs << exeProg;
-        runnerArgs << initArgs;
+        runnerArgs << exeProg << initArgs;
     }
 
-    if (m_process) {
-        m_process->deleteLater();
-    }
+    if (m_process) m_process->deleteLater();
     m_process = new QProcess(this);
     PathResolver::configureProcess(m_process, initArgs);
 
@@ -296,13 +419,85 @@ void InitializationDialog::handleStartInitialization()
     m_process->start(runnerProg, runnerArgs);
 }
 
+void InitializationDialog::switchToStep2()
+{
+    m_currentStep = 2;
+    m_stepStack->setCurrentIndex(1);
+    m_lblStepBadge->setText("Step 2 of 2: ARM Translation");
+    m_progressBar->setValue(0);
+    m_lblStatus->setText("Step 1 complete! Choose an ARM translation layer or click Skip.");
+    appendLog("------------------------------------------------------------", "#1F2937");
+    appendLog("[Step 2] Ready to install ARM translation layer (libhoudini / libndk).", "#00FF66");
+}
+
+void InitializationDialog::handleInstallTranslation()
+{
+    if (m_isRunning) return;
+
+    const QString layer = m_comboArmLayer->currentData().toString();
+    const QString scriptsDir = resolveScriptsDir();
+
+    if (!QFileInfo::exists(scriptsDir + "/main.py")) {
+        QMessageBox::warning(this, "Scripts Missing",
+            QString("Tarsia_Scripts was not found at %1.\nYou can install it later from Settings -> Tarsia Scripts.").arg(scriptsDir));
+        emit initializationSucceeded();
+        accept();
+        return;
+    }
+    m_isRunning = true;
+    m_btnInstallArm->setEnabled(false);
+    m_btnSkipArm->setEnabled(false);
+    m_comboArmLayer->setEnabled(false);
+    m_progressBar->setValue(10);
+    m_lblStatus->setText(QString("Installing %1 translation layer...").arg(layer));
+    appendLog(QString("[Step 2] Installing %1 for Android %2...").arg(layer, m_selectedAndroidVer), "#00FF66");
+
+    QString cmd = QString(
+        "cd \"%1\" && "
+        "if [ ! -f venv/bin/python3 ]; then python3 -m venv venv && ./venv/bin/pip install -r requirements.txt; fi && "
+        "./venv/bin/python3 main.py -a %2 install %3"
+    ).arg(scriptsDir, m_selectedAndroidVer, layer);
+
+    QString runnerProg = QStandardPaths::findExecutable("pkexec").isEmpty() ? "/bin/bash" : "pkexec";
+    QStringList runnerArgs = (runnerProg == "pkexec")
+        ? QStringList{"/bin/bash", "-c", cmd}
+        : QStringList{"-c", cmd};
+
+    if (m_process) m_process->deleteLater();
+    m_process = new QProcess(this);
+    connect(m_process, &QProcess::readyReadStandardOutput, this, &InitializationDialog::handleProcessOutput);
+    connect(m_process, &QProcess::readyReadStandardError, this, &InitializationDialog::handleProcessError);
+    connect(m_process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+            this, &InitializationDialog::handleProcessFinished);
+
+    m_process->start(runnerProg, runnerArgs);
+}
+
+void InitializationDialog::handleSkipTranslation()
+{
+    if (m_isRunning) return;
+
+    QMessageBox warnBox(this);
+    warnBox.setWindowTitle("Skip ARM Translation Layer?");
+    warnBox.setIcon(QMessageBox::Warning);
+    warnBox.setText("⚠️ Warning: Most Android games and apps require an ARM translation layer (libhoudini or libndk) to run on x86_64 PCs.");
+    warnBox.setInformativeText("Without it, ARM-only games (like Free Fire or PUBG) will crash or fail to install.\n\nAre you sure you want to skip this step? (You can install it later from Settings → Tarsia Scripts)");
+    warnBox.setStandardButtons(QMessageBox::Yes | QMessageBox::No);
+    warnBox.setDefaultButton(QMessageBox::No);
+    warnBox.setStyleSheet(Theme::cyberEmeraldStyleSheet());
+
+    if (warnBox.exec() == QMessageBox::Yes) {
+        appendLog("[Step 2] User skipped ARM translation layer installation.", "#F59E0B");
+        emit initializationSucceeded();
+        accept();
+    }
+}
+
 void InitializationDialog::handleProcessOutput()
 {
     if (!m_process) return;
-    QByteArray rawData = m_process->readAllStandardOutput();
-    QString text = QString::fromUtf8(rawData);
+    QString text = QString::fromUtf8(m_process->readAllStandardOutput());
 
-    // Parse progress percentage
     static QRegularExpression pctRegex("(\\d{1,3}(?:\\.\\d+)?)%");
     QRegularExpressionMatch match = pctRegex.match(text);
     if (match.hasMatch()) {
@@ -312,69 +507,82 @@ void InitializationDialog::handleProcessOutput()
         }
     }
 
-    if (text.contains("Downloading system image", Qt::CaseInsensitive)) {
-        m_lblStatus->setText("Downloading Android system image archive...");
-    } else if (text.contains("Downloading vendor image", Qt::CaseInsensitive)) {
-        m_lblStatus->setText("Downloading Android vendor image archive...");
-    } else if (text.contains("Extracting", Qt::CaseInsensitive)) {
-        m_lblStatus->setText("Extracting Android partition images...");
-        m_progressBar->setValue(qMax(m_progressBar->value(), 85));
-    } else if (text.contains("Configured Tarsia", Qt::CaseInsensitive)) {
-        m_lblStatus->setText("Configuring container runtime & binder...");
-        m_progressBar->setValue(95);
+    if (m_currentStep == 1) {
+        if (text.contains("Fetching latest", Qt::CaseInsensitive))
+            m_lblStatus->setText("Fetching latest build link from Waydroid OTA...");
+        else if (text.contains("Downloading system image", Qt::CaseInsensitive))
+            m_lblStatus->setText("Downloading Android system image archive...");
+        else if (text.contains("Downloading vendor image", Qt::CaseInsensitive))
+            m_lblStatus->setText("Downloading Android vendor image archive...");
+        else if (text.contains("Extracting", Qt::CaseInsensitive)) {
+            m_lblStatus->setText("Extracting Android partition images...");
+            m_progressBar->setValue(qMax(m_progressBar->value(), 85));
+        } else if (text.contains("Configured Tarsia", Qt::CaseInsensitive)) {
+            m_lblStatus->setText("Configuring container runtime & binder...");
+            m_progressBar->setValue(95);
+        }
+    } else {
+        if (text.contains("Downloading", Qt::CaseInsensitive)) {
+            m_lblStatus->setText("Downloading translation layer archive...");
+            m_progressBar->setValue(qMax(m_progressBar->value(), 45));
+        } else if (text.contains("Extracting", Qt::CaseInsensitive) || text.contains("Copying", Qt::CaseInsensitive)) {
+            m_lblStatus->setText("Applying translation libraries to system overlay...");
+            m_progressBar->setValue(qMax(m_progressBar->value(), 80));
+        }
     }
 
-    // Process output lines
-    QStringList lines = text.split(QRegularExpression("[\r\n]+"), Qt::SkipEmptyParts);
-    for (const QString &line : lines) {
-        if (!line.trimmed().isEmpty()) {
-            appendLog(line.trimmed());
-        }
+    for (const QString &line : text.split(QRegularExpression("[\r\n]+"), Qt::SkipEmptyParts)) {
+        if (!line.trimmed().isEmpty()) appendLog(line.trimmed());
     }
 }
 
 void InitializationDialog::handleProcessError()
 {
     if (!m_process) return;
-    QByteArray rawData = m_process->readAllStandardError();
-    QString text = QString::fromUtf8(rawData);
-    if (text.contains("No session for cookie") || text.contains("Cannot register authentication agent") || text.contains("Not authorized")) {
-        appendLog("[Polkit] Authentication failed or no Polkit agent available in current session. Run 'sudo tarsia init' in a terminal as fallback.", "#F59E0B");
-    }
-    QStringList lines = text.split(QRegularExpression("[\r\n]+"), Qt::SkipEmptyParts);
-    for (const QString &line : lines) {
-        if (!line.trimmed().isEmpty()) {
-            appendLog(line.trimmed(), "#EF4444");
-        }
+    QString text = QString::fromUtf8(m_process->readAllStandardError());
+    for (const QString &line : text.split(QRegularExpression("[\r\n]+"), Qt::SkipEmptyParts)) {
+        if (!line.trimmed().isEmpty()) appendLog(line.trimmed(), "#EF4444");
     }
 }
 
 void InitializationDialog::handleProcessFinished(int exitCode, QProcess::ExitStatus exitStatus)
 {
     m_isRunning = false;
-    m_btnInit->setEnabled(true);
-    m_btnCancel->setEnabled(true);
-    m_editSystemUrl->setEnabled(true);
-    m_editVendorUrl->setEnabled(true);
 
-    if (exitStatus == QProcess::NormalExit && exitCode == 0) {
-        m_progressBar->setValue(100);
-        m_lblStatus->setText("Container initialized successfully!");
-        appendLog("Tarsia container initialization completed successfully.", "#00FF66");
+    if (m_currentStep == 1) {
+        m_btnInit->setEnabled(true);
+        m_btnCancel->setEnabled(true);
+        m_comboAndroidVer->setEnabled(true);
+        m_comboSystemType->setEnabled(true);
+        m_chkShowUrls->setEnabled(true);
+        m_editSystemUrl->setEnabled(true);
+        m_editVendorUrl->setEnabled(true);
 
-        appendLog("Container service enabled and started automatically.", "#34D399");
-
-        emit initializationSucceeded();
-
-        QTimer::singleShot(800, this, &QDialog::accept);
-    } else {
-        m_lblStatus->setText("Initialization failed. Check logs.");
-        QString err = QString("Process finished with error code %1.").arg(exitCode);
-        appendLog(err, "#EF4444");
-        if (exitCode == 126 || exitCode == 127) {
-            appendLog("[Hint] Elevated authentication failed or was cancelled. If no graphical Polkit agent is running, run 'sudo tarsia init' in a terminal.", "#F59E0B");
+        if (exitStatus == QProcess::NormalExit && exitCode == 0) {
+            m_progressBar->setValue(100);
+            appendLog("✔ Step 1 completed: Container initialized successfully.", "#00FF66");
+            QTimer::singleShot(500, this, &InitializationDialog::switchToStep2);
+        } else {
+            m_lblStatus->setText("Initialization failed. Check logs.");
+            QString err = QString("Step 1 failed with error code %1.").arg(exitCode);
+            appendLog(err, "#EF4444");
+            emit initializationFailed(err);
         }
-        emit initializationFailed(err);
+    } else {
+        m_btnInstallArm->setEnabled(true);
+        m_btnSkipArm->setEnabled(true);
+        m_comboArmLayer->setEnabled(true);
+
+        if (exitStatus == QProcess::NormalExit && exitCode == 0) {
+            m_progressBar->setValue(100);
+            m_lblStatus->setText("Setup complete! Launching Tarsia...");
+            appendLog("✔ ARM translation layer installed successfully.", "#00FF66");
+            emit initializationSucceeded();
+            QTimer::singleShot(800, this, &QDialog::accept);
+        } else {
+            m_lblStatus->setText("Translation installation failed. You can retry or click Skip.");
+            appendLog(QString("Step 2 failed with exit code %1.").arg(exitCode), "#EF4444");
+        }
     }
 }
 
@@ -399,17 +607,11 @@ void InitializationDialog::paintEvent(QPaintEvent *event)
     Q_UNUSED(event);
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
-
-    // Deep Cyber-Emerald backdrop
     p.fillRect(rect(), Theme::ColorBgPanel);
-
-    // Outer neon cyber border
     QPen borderPen(Theme::ColorBorder);
     borderPen.setWidth(1);
     p.setPen(borderPen);
     p.drawRect(rect().adjusted(0, 0, -1, -1));
-
-    // Accent line at top
     p.setPen(Qt::NoPen);
     p.setBrush(Theme::ColorEmerald);
     p.drawRect(0, 0, width(), 2);

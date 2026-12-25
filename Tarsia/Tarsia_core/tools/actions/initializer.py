@@ -105,27 +105,31 @@ def download_image_zip(url, target_path, progress_prefix="Downloading"):
             raise RuntimeError(f"Failed to download image from {url} and curl is not available")
 
 def extract_image_from_zip(zip_path, target_img_name, dest_dir):
-    """Extract target image (system.img or vendor.img) from zip archive into dest_dir."""
-    logging.info("Extracting %s into %s...", target_img_name, dest_dir)
+    """Extract target image from zip archive or move raw .img directly into dest_dir."""
     dest_path = os.path.join(dest_dir, target_img_name)
-    with zipfile.ZipFile(zip_path, "r") as zf:
-        names = zf.namelist()
-        member_to_extract = None
-        for name in names:
-            if os.path.basename(name) == target_img_name:
-                member_to_extract = name
-                break
-        if not member_to_extract:
+    if not zipfile.is_zipfile(zip_path):
+        logging.info("Downloaded raw image file; moving directly to %s...", dest_path)
+        shutil.move(zip_path, dest_path)
+    else:
+        logging.info("Extracting %s into %s...", target_img_name, dest_dir)
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            names = zf.namelist()
+            member_to_extract = None
             for name in names:
-                if name.endswith(".img"):
+                if os.path.basename(name) == target_img_name:
                     member_to_extract = name
                     break
+            if not member_to_extract:
+                for name in names:
+                    if name.endswith(".img"):
+                        member_to_extract = name
+                        break
 
-        if member_to_extract:
-            with zf.open(member_to_extract) as src, open(dest_path, "wb") as dst:
-                shutil.copyfileobj(src, dst)
-        else:
-            zf.extractall(dest_dir)
+            if member_to_extract:
+                with zf.open(member_to_extract) as src, open(dest_path, "wb") as dst:
+                    shutil.copyfileobj(src, dst)
+            else:
+                zf.extractall(dest_dir)
 
     try:
         if os.path.exists(zip_path):
@@ -141,6 +145,27 @@ def extract_image_from_zip(zip_path, target_img_name, dest_dir):
         logging.debug("Could not chown %s: %s", dest_path, e)
 
     logging.info("Extracted %s successfully.", target_img_name)
+
+def resolve_latest_ota_url(channel_base, is_system, arch="x86_64", system_type="VANILLA", vendor_type="MAINLINE"):
+    """Fetch latest build URL from Waydroid OTA JSON index using Waydroid's exact channel format."""
+    import json, urllib.request
+    base = channel_base.rstrip("/")
+    stype = "GAPPS" if "GAPPS" in str(system_type).upper() else "VANILLA"
+    if is_system:
+        json_url = f"{base}/lineage/waydroid_{arch}/{stype}.json"
+    else:
+        json_url = f"{base}/waydroid_{arch}/{vendor_type}.json"
+
+    logging.info("Fetching latest Waydroid OTA build (%s) from %s ...", stype, json_url)
+    req = urllib.request.Request(json_url, headers={"User-Agent": "Tarsia/1.0"})
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    builds = data.get("response", [])
+    if not builds:
+        raise RuntimeError(f"No builds found in OTA index: {json_url}")
+    latest = max(builds, key=lambda b: int(b.get("datetime", 0)))
+    logging.info("Resolved latest OTA build: %s", latest.get("filename"))
+    return latest["url"]
 
 def ensure_images_available(args, system_url=None, vendor_url=None):
     """
@@ -165,8 +190,13 @@ def ensure_images_available(args, system_url=None, vendor_url=None):
     for p_str in tools.config.defaults.get("preinstalled_images_paths", []):
         search_dirs.append(Path(p_str))
 
+    sys_url_in = (system_url or getattr(args, "system_channel", None) or "").strip()
+    vnd_url_in = (vendor_url or getattr(args, "vendor_channel", None) or "").strip()
+    sys_type_in = (getattr(args, "system_type", None) or "VANILLA").strip()
+    is_custom_url = (bool(sys_url_in) and sys_url_in != DEFAULT_SYSTEM_URL) or (bool(vnd_url_in) and vnd_url_in != DEFAULT_VENDOR_URL)
+
     found_dir = None
-    for d in search_dirs:
+    for d in ([] if is_custom_url else search_dirs):
         sys_f = d / "system.img"
         vnd_f = d / "vendor.img"
         if sys_f.is_file() and sys_f.stat().st_size > 0 and vnd_f.is_file() and vnd_f.stat().st_size > 0:
@@ -212,8 +242,8 @@ def ensure_images_available(args, system_url=None, vendor_url=None):
     system_img_path = os.path.join(res_dir, "system.img")
     vendor_img_path = os.path.join(res_dir, "vendor.img")
 
-    system_exists = os.path.isfile(system_img_path) and os.path.getsize(system_img_path) > 0
-    vendor_exists = os.path.isfile(vendor_img_path) and os.path.getsize(vendor_img_path) > 0
+    system_exists = (not is_custom_url) and os.path.isfile(system_img_path) and os.path.getsize(system_img_path) > 0
+    vendor_exists = (not is_custom_url) and os.path.isfile(vendor_img_path) and os.path.getsize(vendor_img_path) > 0
 
     if system_exists and vendor_exists:
         logging.info("Step A/B: Found local system.img and vendor.img in %s.", res_dir)
@@ -227,12 +257,13 @@ def ensure_images_available(args, system_url=None, vendor_url=None):
     if not vendor_exists:
         logging.info("vendor.img is missing in %s", res_dir)
 
-    sys_url = (system_url or getattr(args, "system_channel", None) or "").strip()
-    if not sys_url:
-        sys_url = DEFAULT_SYSTEM_URL
-    vnd_url = (vendor_url or getattr(args, "vendor_channel", None) or "").strip()
-    if not vnd_url:
-        vnd_url = DEFAULT_VENDOR_URL
+    arch = helpers.arch.host()
+    sys_url = sys_url_in or DEFAULT_SYSTEM_URL
+    vnd_url = vnd_url_in or DEFAULT_VENDOR_URL
+    if sys_url.rstrip("/") == "https://ota.waydro.id/system":
+        sys_url = resolve_latest_ota_url(sys_url, True, arch=arch, system_type=sys_type_in)
+    if vnd_url.rstrip("/") == "https://ota.waydro.id/vendor":
+        vnd_url = resolve_latest_ota_url(vnd_url, False, arch=arch, system_type=sys_type_in)
 
     if not system_exists:
         logging.info("Step C: Downloading system image archive from: %s", sys_url)
