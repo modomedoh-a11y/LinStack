@@ -16,7 +16,7 @@ jobs:
     name: Build RPM (Fedora)
     runs-on: ubuntu-latest
     container:
-      image: fedora:41
+      image: fedora:rawhide
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -27,8 +27,8 @@ jobs:
           path: |
             /var/cache/libdnf5
             /root/.ccache
-          key: fedora41-rpm-${{ hashFiles('packaging/tarsia.spec', '**/CMakeLists.txt') }}
-          restore-keys: fedora41-rpm-
+          key: fedora-rawhide-rpm-${{ hashFiles('packaging/tarsia.spec', '**/CMakeLists.txt') }}
+          restore-keys: fedora-rawhide-rpm-
 
       - name: Install build dependencies
         run: |
@@ -37,7 +37,6 @@ jobs:
             qt6-qtbase-devel qt6-qtbase-private-devel mesa-libGL-devel wayland-devel wayland-protocols-devel \
             wlroots-devel libdrm-devel libepoxy-devel libxkbcommon-devel \
             libinput-devel libX11-devel libevdev-devel pixman-devel systemd-rpm-macros tar gzip
-
 
       - name: Build RPM package
         run: |
@@ -55,8 +54,10 @@ jobs:
           path: dist-rpm/*.rpm
 
   build-deb:
-    name: Build DEB (Ubuntu/Debian)
-    runs-on: ubuntu-24.04
+    name: Build DEB (Debian Sid)
+    runs-on: ubuntu-latest
+    container:
+      image: debian:sid
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -66,19 +67,18 @@ jobs:
         with:
           path: |
             /var/cache/apt/archives
-            ~/.ccache
-          key: ubuntu2404-${{ github.job }}-${{ hashFiles('debian/control', '**/CMakeLists.txt') }}
-          restore-keys: ubuntu2404-${{ github.job }}-
+            /root/.ccache
+          key: debian-sid-deb-${{ hashFiles('debian/control', '**/CMakeLists.txt') }}
+          restore-keys: debian-sid-deb-
 
       - name: Install build dependencies
         run: |
-          sudo rm -f /etc/apt/apt.conf.d/docker-clean
-          sudo apt-get update
-          sudo apt-get install -y ccache debhelper devscripts cmake pkg-config \
-            build-essential qt6-base-dev qt6-base-private-dev libgl1-mesa-dev libwayland-dev wayland-protocols \
+          rm -f /etc/apt/apt.conf.d/docker-clean
+          apt-get update
+          apt-get install -y build-essential ccache debhelper devscripts cmake pkg-config \
+            qt6-base-dev qt6-base-private-dev libgl1-mesa-dev libwayland-dev wayland-protocols \
             libwlroots-dev libdrm-dev libepoxy-dev libxkbcommon-dev \
             libinput-dev libx11-dev libevdev-dev libpixman-1-dev
-
 
       - name: Build DEB package
         run: |
@@ -95,37 +95,38 @@ jobs:
 
   build-appimage:
     name: Build AppImage (x86_64)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
+    container:
+      image: fedora:rawhide
+      options: --privileged
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Cache APT and ccache
+      - name: Cache DNF and ccache
         uses: actions/cache@v4
         with:
           path: |
-            /var/cache/apt/archives
-            ~/.ccache
-          key: ubuntu2404-${{ github.job }}-${{ hashFiles('debian/control', '**/CMakeLists.txt') }}
-          restore-keys: ubuntu2404-${{ github.job }}-
+            /var/cache/libdnf5
+            /root/.ccache
+          key: fedora-rawhide-appimage-${{ hashFiles('**/CMakeLists.txt', 'packaging/build-appimage.sh') }}
+          restore-keys: fedora-rawhide-appimage-
 
       - name: Install build dependencies
         run: |
-          sudo rm -f /etc/apt/apt.conf.d/docker-clean
-          sudo apt-get update
-          sudo apt-get install -y ccache cmake pkg-config wget fuse libfuse2 \
-            build-essential qt6-base-dev qt6-base-private-dev libgl1-mesa-dev libwayland-dev wayland-protocols \
-            libwlroots-dev libdrm-dev libepoxy-dev libxkbcommon-dev \
-            libinput-dev libx11-dev libevdev-dev libpixman-1-dev
-
+          echo "keepcache=True" >> /etc/dnf/dnf.conf
+          dnf install -y --refresh ccache cmake gcc-c++ pkgconfig wget file binutils findutils \
+            qt6-qtbase-devel qt6-qtbase-private-devel mesa-libGL-devel wayland-devel wayland-protocols-devel \
+            wlroots-devel libdrm-devel libepoxy-devel libxkbcommon-devel \
+            libinput-devel libX11-devel libevdev-devel pixman-devel
 
       - name: Build AppImage
         run: |
-          sudo wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage -O /usr/local/bin/linuxdeploy
-          sudo wget -q https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage -O /usr/local/bin/linuxdeploy-plugin-qt
-          sudo chmod +x /usr/local/bin/linuxdeploy /usr/local/bin/linuxdeploy-plugin-qt
-          export PATH="/usr/lib/ccache:$PATH"
-          export QMAKE=/usr/lib/qt6/bin/qmake
+          wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage -O /usr/local/bin/linuxdeploy
+          wget -q https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage -O /usr/local/bin/linuxdeploy-plugin-qt
+          chmod +x /usr/local/bin/linuxdeploy /usr/local/bin/linuxdeploy-plugin-qt
+          export PATH="/usr/lib64/ccache:$PATH"
+          export QMAKE=/usr/bin/qmake6
           export APPIMAGE_EXTRACT_AND_RUN=1
           ./packaging/build-appimage.sh
           mkdir -p dist-appimage
@@ -143,9 +144,6 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
