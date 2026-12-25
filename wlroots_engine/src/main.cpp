@@ -1,6 +1,6 @@
 /*
- * LinStack - Native Android Gaming Environment for Linux
- * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ * Tarsia - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/Tarsia/modomedoh-a11y/Tarsia>
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -28,7 +28,7 @@ static void sigHandler(int sig) {
 
 int main(int argc, char *argv[]) {
     std::cout << "========================================================" << std::endl;
-    std::cout << "  LinStack Embedded wlroots Compositor Engine v1.0      " << std::endl;
+    std::cout << "  Tarsia Embedded wlroots Compositor Engine v1.0      " << std::endl;
     std::cout << "  Native Waydroid / Android Container Integration       " << std::endl;
     std::cout << "========================================================" << std::endl;
 
@@ -37,7 +37,7 @@ int main(int argc, char *argv[]) {
 
     // 1. Configure Compositor with dedicated socket and resolution
     EmbeddedCompositorConfig config;
-    config.socketName = "wayland-linstack-0";
+    config.socketName = "wayland-tarsia-0";
     config.defaultWidth = 1920;
     config.defaultHeight = 1080;
 

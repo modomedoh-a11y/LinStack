@@ -1,10 +1,10 @@
 cff-version: 1.2.0
-message: "If you use or reference LinStack in your project, please cite it as below."
-title: "LinStack: High-Performance Linux-Native Android Gaming Environment"
+message: "If you use or reference Tarsia in your project, please cite it as below."
+title: "Tarsia: High-Performance Linux-Native Android Gaming Environment"
 version: 1.0.0
 date-released: 2026-11-28
-url: "httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack"
-repository-code: "httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack"
+url: "httpsgithub.com/modomedoh-a11y/Tarsia/modomedoh-a11y/Tarsia"
+repository-code: "httpsgithub.com/modomedoh-a11y/Tarsia/modomedoh-a11y/Tarsia"
 license: GPL-3.0
 authors:
   - alias: "modomedoh-a11y"

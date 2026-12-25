@@ -1,6 +1,6 @@
 /*
- * LinStack - Native Android Gaming Environment for Linux
- * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ * Tarsia - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/Tarsia/modomedoh-a11y/Tarsia>
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -169,8 +169,9 @@ public:
     void sendSystemKey(uint32_t evdevKeyCode, struct wlr_surface *surface);
     void sendRecentsCombo(struct wlr_surface *surface);
 
-    bool handleMouseDown(int button, int winX, int winY, struct wlr_surface *surface);
-    bool handleMouseUp(int button, int winX, int winY, struct wlr_surface *surface);
+    bool handleMouseDown(int button, int winX, int winY, struct wlr_surface *surface, bool keymapperEnabled = true);
+    bool handleMouseUp(int button, int winX, int winY, struct wlr_surface *surface, bool keymapperEnabled = true);
+    void releaseAllMappedInputs(struct wlr_surface *surface);
     bool handleMouseMove(int winX, int winY, float deltaX, float deltaY, struct wlr_surface *surface);
 
     // Periodic tick for BurstTap and Swipe animations

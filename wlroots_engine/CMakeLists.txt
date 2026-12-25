@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(LinStackWlrootsCompositor LANGUAGES C CXX)
+project(TarsiaWlrootsCompositor LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -132,20 +132,20 @@ target_link_libraries(wlroots_engine_lib PUBLIC
     PkgConfig::PIXMAN
 )
 
-add_executable(linstack_wlroots_compositor src/main.cpp)
-target_compile_options(linstack_wlroots_compositor PRIVATE
+add_executable(tarsia_wlroots_compositor src/main.cpp)
+target_compile_options(tarsia_wlroots_compositor PRIVATE
     -Wall
     -Wextra
     -Wpedantic
     -Wno-unused-parameter
 )
-target_link_libraries(linstack_wlroots_compositor PRIVATE wlroots_engine_lib)
+target_link_libraries(tarsia_wlroots_compositor PRIVATE wlroots_engine_lib)
 
-add_executable(linstack-compositor src/compositor_daemon.cpp)
-target_compile_options(linstack-compositor PRIVATE
+add_executable(tarsia-compositor src/compositor_daemon.cpp)
+target_compile_options(tarsia-compositor PRIVATE
     -Wall
     -Wextra
     -Wpedantic
     -Wno-unused-parameter
 )
-target_link_libraries(linstack-compositor PRIVATE wlroots_engine_lib)
+target_link_libraries(tarsia-compositor PRIVATE wlroots_engine_lib)

@@ -1,6 +1,6 @@
 /*
- * LinStack - Native Android Gaming Environment for Linux
- * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ * Tarsia - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/Tarsia/modomedoh-a11y/Tarsia>
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -22,7 +22,7 @@
 #include "wlr_c_bridge.h"
 
 struct EmbeddedCompositorConfig {
-    std::string socketName = "wayland-linstack-0";
+    std::string socketName = "wayland-tarsia-0";
     int defaultWidth = 1920;
     int defaultHeight = 1080;
     int refreshRate = 60;

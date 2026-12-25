@@ -26,7 +26,7 @@
 *.exe
 *.out
 *.app
-LinStack/build/linStack
+Tarsia/build/tarsia
 
 # CMake builds and caches
 CMakeCache.txt
@@ -54,16 +54,16 @@ CTestTestfile.cmake
 *.tar.gz
 *.tar.xz
 *.7z
-LinStack/resources/*.img
-LinStack/resources/*.zip
+Tarsia/resources/*.img
+Tarsia/resources/*.zip
 resources/*.img
 resources/*.zip
-!LinStack/resources/.gitkeep
+!Tarsia/resources/.gitkeep
 !resources/.gitkeep
 
 # Container work directories & runtime overlays
 work/
-LinStack/work/
+Tarsia/work/
 rootfs/
 overlay/
 overlay_rw/
@@ -79,7 +79,7 @@ env/
 .pytest_cache/
 
 # Project Specific Builds
-LinStack/build/
+Tarsia/build/
 build/
 wlroots_engine/build/
 build_test/
@@ -93,4 +93,4 @@ rebrand.py
 
 bundle.txt
 
-!LinStack/LinStack_core/Makefile
+!Tarsia/Tarsia_core/Makefile

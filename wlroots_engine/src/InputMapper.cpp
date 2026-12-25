@@ -1,6 +1,6 @@
 /*
- * LinStack - Native Android Gaming Environment for Linux
- * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ * Tarsia - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/Tarsia/modomedoh-a11y/Tarsia>
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -1000,17 +1000,17 @@ bool InputMapper::handleMappedMouseUp(int button, struct wlr_surface *surface) {
     return handled;
 }
 
-bool InputMapper::handleMouseDown(int button, int winX, int winY, struct wlr_surface *surface) {
+bool InputMapper::handleMouseDown(int button, int winX, int winY, struct wlr_surface *surface, bool keymapperEnabled) {
     if (!m_seat || !surface) return false;
     struct wlr_surface *rootSurf = wlr_bridge_surface_get_root_surface(surface);
     if (!rootSurf) rootSurf = surface;
     uint32_t now = getTimestampMs();
 
-    if (button > 1 && handleMappedMouseDown(button, surface)) {
+    if (keymapperEnabled && button > 1 && handleMappedMouseDown(button, surface)) {
         return true;
     }
 
-    const auto *aim = activeAimNode();
+    const auto *aim = keymapperEnabled ? activeAimNode() : nullptr;
     if (aim) {
         if (button == 1 && !m_firing) {
             m_firing = true;
@@ -1037,7 +1037,7 @@ bool InputMapper::handleMouseDown(int button, int winX, int winY, struct wlr_sur
     return false;
 }
 
-bool InputMapper::handleMouseUp(int button, int winX, int winY, struct wlr_surface *surface) {
+bool InputMapper::handleMouseUp(int button, int winX, int winY, struct wlr_surface *surface, bool keymapperEnabled) {
     (void)winX;
     (void)winY;
     (void)surface;
@@ -1045,7 +1045,7 @@ bool InputMapper::handleMouseUp(int button, int winX, int winY, struct wlr_surfa
     if (!m_seat) return false;
     uint32_t now = getTimestampMs();
 
-    if (button > 1 && handleMappedMouseUp(button, surface)) {
+    if (keymapperEnabled && button > 1 && handleMappedMouseUp(button, surface)) {
         return true;
     }
 
@@ -1076,6 +1076,95 @@ bool InputMapper::handleMouseUp(int button, int winX, int winY, struct wlr_surfa
     }
 
     return false;
+}
+
+void InputMapper::releaseAllMappedInputs(struct wlr_surface *surface) {
+    (void)surface;
+    if (!m_seat) return;
+    uint32_t now = getTimestampMs();
+    bool anyUp = false;
+
+    if (m_dpadActive && m_activeDpadSlot >= 0) {
+        m_dpadActive = false;
+        wlr_bridge_seat_touch_notify_up(m_seat, now, m_activeDpadSlot);
+        releaseSlot(m_activeDpadSlot);
+        m_activeDpadSlot = -1;
+        anyUp = true;
+    }
+    for (auto &kv : m_scanCodeToSlots) {
+        for (int32_t slot : kv.second) {
+            wlr_bridge_seat_touch_notify_up(m_seat, now, slot);
+            releaseSlot(slot);
+            anyUp = true;
+        }
+    }
+    m_scanCodeToSlots.clear();
+
+    for (auto &kv : m_mouseBtnToSlots) {
+        for (int32_t slot : kv.second) {
+            wlr_bridge_seat_touch_notify_up(m_seat, now, slot);
+            releaseSlot(slot);
+            anyUp = true;
+        }
+    }
+    m_mouseBtnToSlots.clear();
+
+    for (auto &kv : m_activeBursts) {
+        for (const auto &b : kv.second) {
+            if (b.isDown) {
+                wlr_bridge_seat_touch_notify_up(m_seat, now, b.slot);
+                anyUp = true;
+            }
+            releaseSlot(b.slot);
+        }
+    }
+    m_activeBursts.clear();
+
+    for (const auto &sw : m_activeSwipes) {
+        wlr_bridge_seat_touch_notify_up(m_seat, now, sw.slot);
+        releaseSlot(sw.slot);
+        anyUp = true;
+    }
+    m_activeSwipes.clear();
+
+    for (const auto &asc : m_activeSmartCasts) {
+        if (asc.slot >= 0) {
+            wlr_bridge_seat_touch_notify_up(m_seat, now, asc.slot);
+            releaseSlot(asc.slot);
+            anyUp = true;
+        }
+    }
+    m_activeSmartCasts.clear();
+    m_smartCasting = false;
+
+    for (auto &run : m_activeMacros) {
+        for (auto &aa : run.runningActions) {
+            if (!aa.finished && aa.slot >= 0) {
+                wlr_bridge_seat_touch_notify_up(m_seat, now, aa.slot);
+                releaseSlot(aa.slot);
+                anyUp = true;
+            }
+        }
+    }
+    m_activeMacros.clear();
+
+    if (m_freeLookActive || m_activeFreeLookSlot >= 0) {
+        m_freeLookActive = false;
+        m_activeFreeLookIndex = -1;
+        if (m_activeFreeLookSlot >= 0) {
+            wlr_bridge_seat_touch_notify_up(m_seat, now, m_activeFreeLookSlot);
+            releaseSlot(m_activeFreeLookSlot);
+            m_activeFreeLookSlot = -1;
+            anyUp = true;
+        }
+    }
+    m_aimSuspendedByFreeLook = false;
+    m_aimSuspendedByHold = false;
+    m_heldScanCodes.clear();
+
+    if (anyUp) {
+        wlr_bridge_seat_touch_notify_frame(m_seat);
+    }
 }
 
 bool InputMapper::handleMouseMove(int winX, int winY, float deltaX, float deltaY, struct wlr_surface *surface) {

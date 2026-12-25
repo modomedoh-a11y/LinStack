@@ -1,6 +1,6 @@
 /*
- * LinStack - Native Android Gaming Environment for Linux
- * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ * Tarsia - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/Tarsia/modomedoh-a11y/Tarsia>
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -92,8 +92,8 @@ bool EmbeddedCompositor::initialize() {
     }
 
     // 2. Dynamic Hardware-Accelerated GLES2 Renderer (Intel, AMD, Nouveau, Hybrid, and Software Fallback)
-    const char *envDrm = std::getenv("LINSTACK_DRM_DEVICE");
-    const char *forceSw = std::getenv("LINSTACK_FORCE_SW");
+    const char *envDrm = std::getenv("TARSIA_DRM_DEVICE");
+    const char *forceSw = std::getenv("TARSIA_FORCE_SW");
     bool useSoftware = (forceSw && std::string(forceSw) == "1");
 
     if (!useSoftware) {
@@ -142,8 +142,8 @@ bool EmbeddedCompositor::initialize() {
         return false;
     }
 
-    const char *forcedSwEnv = std::getenv("LINSTACK_FORCE_SW");
-    const char *customDrmEnv = std::getenv("LINSTACK_DRM_DEVICE");
+    const char *forcedSwEnv = std::getenv("TARSIA_FORCE_SW");
+    const char *customDrmEnv = std::getenv("TARSIA_DRM_DEVICE");
     bool isSecondaryOrSw = (forcedSwEnv && std::string(forcedSwEnv) == "1") ||
                            (customDrmEnv && std::string(customDrmEnv) != "/dev/dri/renderD128" && std::string(customDrmEnv) != "");
 
@@ -195,8 +195,8 @@ bool EmbeddedCompositor::initialize() {
     }
     std::cout << "[EmbeddedCompositor] wl_shm interface registered." << std::endl;
 
-    const char *forcedSw = std::getenv("LINSTACK_FORCE_SW");
-    const char *customDrm = std::getenv("LINSTACK_DRM_DEVICE");
+    const char *forcedSw = std::getenv("TARSIA_FORCE_SW");
+    const char *customDrm = std::getenv("TARSIA_DRM_DEVICE");
     bool skipDmabuf = (forcedSw && std::string(forcedSw) == "1") ||
                       (customDrm && std::string(customDrm) != "/dev/dri/renderD128" && std::string(customDrm) != "");
     if (skipDmabuf) {
@@ -252,7 +252,7 @@ bool EmbeddedCompositor::initialize() {
     );
 
     // 9. Wayland input seat (multi-touch, pointer, keyboard)
-    m_seat = wlr_bridge_seat_create(m_display, "linstack-seat-0");
+    m_seat = wlr_bridge_seat_create(m_display, "tarsia-seat-0");
     wlr_bridge_seat_set_capabilities(m_seat,
                                     WLR_BRIDGE_SEAT_CAP_POINTER |
                                     WLR_BRIDGE_SEAT_CAP_KEYBOARD |

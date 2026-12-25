@@ -1,6 +1,6 @@
 /*
- * LinStack - Native Android Gaming Environment for Linux
- * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ * Tarsia - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/Tarsia/modomedoh-a11y/Tarsia>
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -292,11 +292,11 @@ struct wlr_keyboard *wlr_bridge_virtual_keyboard_create(struct wlr_seat *seat) {
     if (!kbd) return NULL;
 
     static const struct wlr_keyboard_impl virtual_kbd_impl = {
-        .name = "linstack-virtual-kbd",
+        .name = "tarsia-virtual-kbd",
         .led_update = NULL
     };
 #if WLR_VERSION_MINOR >= 18
-    wlr_keyboard_init(kbd, &virtual_kbd_impl, "linstack-virtual-kbd");
+    wlr_keyboard_init(kbd, &virtual_kbd_impl, "tarsia-virtual-kbd");
 #else
     wlr_keyboard_init(kbd, &virtual_kbd_impl);
 #endif

@@ -1,6 +1,6 @@
 /*
- * LinStack - Native Android Gaming Environment for Linux
- * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ * Tarsia - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/Tarsia/modomedoh-a11y/Tarsia>
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -23,7 +23,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 
-namespace linstack::ipc {
+namespace tarsia::ipc {
 
 inline constexpr uint32_t kIpcMagic = 0x4C534950u; // "LSIP"
 inline constexpr uint32_t kIpcVersion = 1u;
@@ -298,15 +298,15 @@ inline std::string sanitizeInstanceId(const std::string &id) {
 }
 
 inline std::string waylandSocketNameForInstance(const std::string &id) {
-    return "wayland-linstack-" + sanitizeInstanceId(id);
+    return "wayland-tarsia-" + sanitizeInstanceId(id);
 }
 
 inline std::string compositorSocketPath(const std::string &id) {
-    return runtimeBaseDir() + "/linstack-compositor-" + sanitizeInstanceId(id) + ".sock";
+    return runtimeBaseDir() + "/tarsia-compositor-" + sanitizeInstanceId(id) + ".sock";
 }
 
 inline std::string compositorPidPath(const std::string &id) {
-    return runtimeBaseDir() + "/linstack-compositor-" + sanitizeInstanceId(id) + ".pid";
+    return runtimeBaseDir() + "/tarsia-compositor-" + sanitizeInstanceId(id) + ".pid";
 }
 
 inline bool sendIpcPacket(int sockFd,
@@ -519,6 +519,6 @@ private:
     std::vector<int> m_pendingFds;
 };
 
-} // namespace linstack::ipc
+} // namespace tarsia::ipc
 
 #endif // COMPOSITOR_IPC_PROTOCOL_H

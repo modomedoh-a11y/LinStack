@@ -1,5 +1,5 @@
-LinStack - Native Android Gaming Environment for Linux
-Copyright (C) 2026 modomedoh-a11y and LinStack Contributors
+Tarsia - Native Android Gaming Environment for Linux
+Copyright (C) 2026 modomedoh-a11y and Tarsia Contributors
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -10,11 +10,11 @@ the Free Software Foundation, either version 3 of the License, or
 THIRD-PARTY SOFTWARE NOTICES AND INFORMATION
 ========================================================================
 
-LinStack incorporates, builds upon, or interfaces with the following
+Tarsia incorporates, builds upon, or interfaces with the following
 open-source software components. Original copyrights and licenses
 remain with their respective authors:
 
-1. Waydroid (LinStack_core)
+1. Waydroid (Tarsia_core)
    - Description: Container-based approach to boot a full Android system
      on a regular GNU/Linux system.
    - Copyright: (C) 2021-2026 Erfan Abdi, Oliver Smith, Alessandro Astone,
@@ -22,9 +22,9 @@ remain with their respective authors:
    - Website: https://github.com/waydroid/waydroid
    - License: GNU General Public License v3.0 (GPL-3.0-or-later)
    - Modifications: Rebranded and adapted container management, D-Bus
-     interfaces, and LXC configurations for LinStack integration.
+     interfaces, and LXC configurations for Tarsia integration.
 
-2. Waydroid Extras Script (LinStack_Scripts)
+2. Waydroid Extras Script (Tarsia_Scripts)
    - Description: Helper scripts for installing optional extensions and
      translation layers into the container.
    - Copyright: (C) 2022-2025 casualsnek and contributors.
@@ -44,7 +44,7 @@ remain with their respective authors:
    - Website: https://github.com/nlohmann/json
    - License: MIT License
 
-5. Qt 6 Framework (LinStack UI)
+5. Qt 6 Framework (Tarsia UI)
    - Description: Cross-platform C++ application and UI framework.
    - Copyright: (C) The Qt Company Ltd.
    - Website: https://www.qt.io/
@@ -61,18 +61,18 @@ TRADEMARK & EXTERNAL IMAGES DISCLAIMER
 ========================================================================
 
 - "Android" and "LineageOS" are trademarks of their respective owners.
-  LinStack is an independent open-source project and is not affiliated
+  Tarsia is an independent open-source project and is not affiliated
   with, endorsed by, or sponsored by Google LLC or the LineageOS Project.
 - System and vendor images (LineageOS), Google Play Services (GApps /
   MicroG), and binary translation layers (libndk / libhoudini) are NOT
-  bundled with or distributed by LinStack. Users download these components
+  bundled with or distributed by Tarsia. Users download these components
   directly from their respective third-party sources at runtime.
 
 ========================================================================
 LIMITATION OF LIABILITY & USER RESPONSIBILITY
 ========================================================================
 
-- LinStack is intended strictly for educational, development, and
+- Tarsia is intended strictly for educational, development, and
   personal compatibility purposes on GNU/Linux systems.
 - The author (modomedoh-a11y) assumes NO liability or responsibility for
   any consequences arising from the use or misuse of this software,
@@ -80,4 +80,4 @@ LIMITATION OF LIABILITY & USER RESPONSIBILITY
   hardware issues, or system instability.
 - Users assume full legal and personal responsibility when utilizing
   features such as device property spoofing, input mapping, or optional
-  third-party extensions located in LinStack_Scripts.
+  third-party extensions located in Tarsia_Scripts.

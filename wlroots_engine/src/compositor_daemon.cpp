@@ -1,6 +1,6 @@
 /*
- * LinStack - Native Android Gaming Environment for Linux
- * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/LinStack/modomedoh-a11y/LinStack>
+ * Tarsia - Native Android Gaming Environment for Linux
+ * Copyright (C) 2026 Muhammad (modomedoh-a11y) <httpsgithub.com/modomedoh-a11y/Tarsia/modomedoh-a11y/Tarsia>
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -33,7 +33,7 @@
 #include <string>
 #include <vector>
 
-using namespace linstack::ipc;
+using namespace tarsia::ipc;
 
 namespace {
 
@@ -102,7 +102,7 @@ public:
         m_pidPath = compositorPidPath(m_instanceId);
 
         if (isSocketActive(m_sockPath)) {
-            std::cerr << "[linstack-compositor] Compositor socket already active: " << m_sockPath << std::endl;
+            std::cerr << "[tarsia-compositor] Compositor socket already active: " << m_sockPath << std::endl;
             return 1;
         }
         ::unlink(m_sockPath.c_str());
@@ -115,11 +115,11 @@ public:
 
         m_compositor = std::make_unique<EmbeddedCompositor>(config);
         if (!m_compositor->initialize()) {
-            std::cerr << "[linstack-compositor] Failed to initialize EmbeddedCompositor." << std::endl;
+            std::cerr << "[tarsia-compositor] Failed to initialize EmbeddedCompositor." << std::endl;
             return 1;
         }
         if (!m_compositor->start()) {
-            std::cerr << "[linstack-compositor] Failed to start wlroots headless backend." << std::endl;
+            std::cerr << "[tarsia-compositor] Failed to start wlroots headless backend." << std::endl;
             return 1;
         }
 
@@ -132,13 +132,13 @@ public:
         setupCallbacks();
 
         if (!bindIpcSocket()) {
-            std::cerr << "[linstack-compositor] Failed to bind IPC socket: " << m_sockPath << std::endl;
+            std::cerr << "[tarsia-compositor] Failed to bind IPC socket: " << m_sockPath << std::endl;
             return 1;
         }
 
         writePidFile();
 
-        std::cout << "[linstack-compositor] Ready (instance=" << m_instanceId
+        std::cout << "[tarsia-compositor] Ready (instance=" << m_instanceId
                   << ", wayland=" << config.socketName
                   << ", ipc=" << m_sockPath
                   << ", res=" << m_width << "x" << m_height
@@ -253,7 +253,7 @@ private:
             m_inputMapper->setAimLockActive(false, -1);
             if (m_compositor) m_compositor->flush();
         }
-        std::cout << "[linstack-compositor] UI client disconnected; entering idle keepalive mode." << std::endl;
+        std::cout << "[tarsia-compositor] UI client disconnected; entering idle keepalive mode." << std::endl;
     }
 
     void acceptClient() {
@@ -264,7 +264,7 @@ private:
                 break;
             }
             if (m_clientFd >= 0) {
-                std::cout << "[linstack-compositor] Replacing existing UI client connection." << std::endl;
+                std::cout << "[tarsia-compositor] Replacing existing UI client connection." << std::endl;
                 closeClient();
             }
             m_clientFd = fd;
@@ -276,7 +276,7 @@ private:
             m_lastSentSmartCasting = false;
             m_lastSentAnchorX = 0.5f;
             m_lastSentAnchorY = 0.5f;
-            std::cout << "[linstack-compositor] UI client connected (fd=" << fd << ")." << std::endl;
+            std::cout << "[tarsia-compositor] UI client connected (fd=" << fd << ")." << std::endl;
         }
     }
 
@@ -332,7 +332,7 @@ private:
     int ensureShmMemfd(int slot, size_t byteSize) {
         if (slot < 0 || slot > 1) slot = 0;
         if (m_shmFd[slot] < 0) {
-            m_shmFd[slot] = ::memfd_create("linstack-shm-frame", MFD_CLOEXEC);
+            m_shmFd[slot] = ::memfd_create("tarsia-shm-frame", MFD_CLOEXEC);
             m_shmSize[slot] = 0;
             if (m_shmFd[slot] < 0) return -1;
         }
@@ -699,7 +699,7 @@ private:
                         reply.smartCasting = smartCast ? 1 : 0;
                         reply.aimAnchorX = anchorX;
                         reply.aimAnchorY = anchorY;
-                        std::cout << "[linstack-compositor] Transport mode: "
+                        std::cout << "[tarsia-compositor] Transport mode: "
                                   << (m_clientForceShm ? "SHM memfd (NVIDIA/Software safe mode, cap 75Hz)" : "DMA-BUF Zero-Copy (up to 240Hz)")
                                   << std::endl;
                         sendIpcPacket(m_clientFd, MsgType::DaemonHello, &reply, sizeof(reply));
@@ -718,7 +718,7 @@ private:
                         std::memcpy(&ack, msg.payload.data(), sizeof(ack));
                         if (ack.importFailed) {
                             if (!m_clientForceShm) {
-                                std::cerr << "[linstack-compositor] Client reported DMA-BUF import failure; switching to memfd SHM fallback." << std::endl;
+                                std::cerr << "[tarsia-compositor] Client reported DMA-BUF import failure; switching to memfd SHM fallback." << std::endl;
                             }
                             m_clientForceShm = true;
                             m_effectiveFps = m_ecoMode ? 1 : std::min(m_requestedFps, 75);
@@ -764,8 +764,11 @@ private:
                     if (msg.payload.size() >= sizeof(KeymapperStatePayload) && m_inputMapper) {
                         KeymapperStatePayload ks{};
                         std::memcpy(&ks, msg.payload.data(), sizeof(ks));
-                        if (!ks.visible && ks.releaseAimLock && m_inputMapper->isAimLockActive()) {
-                            m_inputMapper->setAimLockActive(false, -1);
+                        if (!ks.visible) {
+                            m_inputMapper->releaseAllMappedInputs(renderSurf);
+                            if (ks.releaseAimLock && m_inputMapper->isAimLockActive()) {
+                                m_inputMapper->setAimLockActive(false, -1);
+                            }
                             if (m_compositor) m_compositor->flush();
                             sendInputStateIfChanged();
                         }
@@ -786,13 +789,14 @@ private:
                     if (msg.payload.size() >= sizeof(MouseEventPayload) && m_inputMapper && renderSurf) {
                         MouseEventPayload me{};
                         std::memcpy(&me, msg.payload.data(), sizeof(me));
+                        const bool kmActive = (me.keymapperVisible != 0);
                         if (me.action == MOUSE_DOWN) {
-                            if (!me.keymapperVisible && m_inputMapper->isAimLockActive()) {
+                            if (!kmActive && m_inputMapper->isAimLockActive()) {
                                 m_inputMapper->setAimLockActive(false, -1);
                             }
-                            m_inputMapper->handleMouseDown(me.button, me.x, me.y, renderSurf);
+                            m_inputMapper->handleMouseDown(me.button, me.x, me.y, renderSurf, kmActive);
                         } else if (me.action == MOUSE_UP) {
-                            m_inputMapper->handleMouseUp(me.button, me.x, me.y, renderSurf);
+                            m_inputMapper->handleMouseUp(me.button, me.x, me.y, renderSurf, kmActive);
                         } else if (me.action == MOUSE_MOVE) {
                             m_inputMapper->handleMouseMove(me.x, me.y, me.dx, me.dy, renderSurf);
                         }
@@ -860,7 +864,7 @@ private:
                     break;
                 }
                 case MsgType::Shutdown: {
-                    std::cout << "[linstack-compositor] Received clean shutdown command." << std::endl;
+                    std::cout << "[tarsia-compositor] Received clean shutdown command." << std::endl;
                     g_running.store(false, std::memory_order_relaxed);
                     break;
                 }

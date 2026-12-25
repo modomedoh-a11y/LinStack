@@ -1,7 +1,7 @@
-<img align="left" src="LinStack/LinStack_core/data/AppIcon.png" width="64">
- LinStack
+<img align="left" src="Tarsia/Tarsia_core/data/AppIcon.png" width="64">
+ Tarsia
 
-LinStack is a high-performance, Linux-native Android emulation and containerized gaming environment. It integrates an embedded **wlroots** Wayland compositor, zero-copy DMA-BUF OpenGL ES hardware rendering, an ultra-low latency `uinput` touch and keymapping bridge, and a modern Qt desktop UI.
+Tarsia is a high-performance, Linux-native Android emulation and containerized gaming environment. It integrates an embedded **wlroots** Wayland compositor, zero-copy DMA-BUF OpenGL ES hardware rendering, an ultra-low latency `uinput` touch and keymapping bridge, and a modern Qt desktop UI.
 
 ---
 
@@ -10,7 +10,7 @@ LinStack is a high-performance, Linux-native Android emulation and containerized
 - **Zero-Copy Hardware Rendering:** Direct Wayland surface composition using DMA-BUF and GLES2 textures for minimal latency and maximum frame rates.
 - **Embedded wlroots Compositor:** Dedicated embedded compositor handling Android display pipelines independently from the host session.
 - **Smart Container Initialization:**
-  - Automated local fallback: Reuses local `system.img` and `vendor.img` in `LinStack/resources/` if already present.
+  - Automated local fallback: Reuses local `system.img` and `vendor.img` in `Tarsia/resources/` if already present.
   - Automated download & extract: Streams official Waydroid LineageOS Android 11 images directly from SourceForge with real-time progress and extraction.
   - Custom image support: Allows specifying custom system and vendor image URLs or OTA channels.
 - **Integrated Keymapper & Touch Emulation:** Low-latency virtual touch emulation via Linux `uinput` with customizable on-screen control bindings.
@@ -62,8 +62,8 @@ sudo pacman -S --needed base-devel cmake pkgconf \
 
 1. **Clone the repository:**
    ```bash
-   git clone https://github.com/modomedoh-a11y/LinStack.git
-   cd LinStack
+   git clone https://github.com/modomedoh-a11y/Tarsia.git
+   cd Tarsia
    ```
 
 2. **Run the installation script:**
@@ -71,62 +71,62 @@ sudo pacman -S --needed base-devel cmake pkgconf \
    ./install.sh
    ```
    This will:
-   - Compile the LinStack C++/Qt client and embedded wlroots engine in Release mode.
-   - Install the application cleanly into `/opt/linstack` (`/opt/linstack/bin/LinStack`, `LinStack_core`, `LinStack_Scripts`, and `resources/`).
-   - Create system-wide symlinks `/usr/local/bin/LinStack` and `/usr/local/bin/linstack`.
-   - Install the main desktop launcher and icon into `/usr/share/applications/LinStack.desktop` and `~/.local/share/applications/LinStack.desktop`.
-   - Configure D-Bus permissions, Polkit actions, and enable the systemd service (`linstack-container.service`).
+   - Compile the Tarsia C++/Qt client and embedded wlroots engine in Release mode.
+   - Install the application cleanly into `/opt/tarsia` (`/opt/tarsia/bin/Tarsia`, `Tarsia_core`, `Tarsia_Scripts`, and `resources/`).
+   - Create system-wide symlinks `/usr/local/bin/Tarsia` and `/usr/local/bin/tarsia`.
+   - Install the main desktop launcher and icon into `/usr/share/applications/Tarsia.desktop` and `~/.local/share/applications/Tarsia.desktop`.
+   - Configure D-Bus permissions, Polkit actions, and enable the systemd service (`tarsia-container.service`).
    - Generate an automated `uninstall.sh` script.
 
 ---
 
 ## Container Initialization (`init`)
 
-LinStack requires Android system and vendor partition images to boot the container. The initialization process is smart and automated:
+Tarsia requires Android system and vendor partition images to boot the container. The initialization process is smart and automated:
 
 ### Option 1: Native Qt First-Run Wizard (Recommended)
-1. Launch **LinStack** from your application menu or run:
+1. Launch **Tarsia** from your application menu or run:
    ```bash
-   LinStack
+   Tarsia
    ```
-2. If the container is not yet initialized, LinStack automatically displays the native **Qt Initialization Dialog** styled in the Cyber-Emerald theme.
+2. If the container is not yet initialized, Tarsia automatically displays the native **Qt Initialization Dialog** styled in the Cyber-Emerald theme.
 3. The dialog comes pre-filled with official Waydroid LineageOS 18.1 (Android 11) image URLs:
    - **System URL:** `https://sourceforge.net/projects/waydroid/files/images/system/lineage/waydroid_x86_64/lineage-18.1-20250628-VANILLA-waydroid_x86_64-system.zip/download`
    - **Vendor URL:** `https://sourceforge.net/projects/waydroid/files/images/vendor/waydroid_x86_64/lineage-18.1-20250628-MAINLINE-waydroid_x86_64-vendor.zip/download`
    - **Helper Notice:**
-     > *"These are links for Waydroid Lineage OS Android 11 you can put your android images links or you can copy them to LinStack/LinStack/resources as system.img and vendor.img"*
+     > *"These are links for Waydroid Lineage OS Android 11 you can put your android images links or you can copy them to Tarsia/Tarsia/resources as system.img and vendor.img"*
 4. Click **Init**:
-   - **Smart Local Fallback:** LinStack first checks if `system.img` and `vendor.img` already exist in `/opt/linstack/resources/` or the relative `LinStack/resources/` directory. If both files exist, downloading is bypassed and container initialization starts instantly.
-   - **Download & Extract:** If files are missing, LinStack downloads the `.zip` archives directly from SourceForge (with redirect following and progress reporting), extracts `system.img` and `vendor.img`, removes temporary archives, performs container setup via `pkexec`, and transitions directly to the Android boot screen.
+   - **Smart Local Fallback:** Tarsia first checks if `system.img` and `vendor.img` already exist in `/opt/tarsia/resources/` or the relative `Tarsia/resources/` directory. If both files exist, downloading is bypassed and container initialization starts instantly.
+   - **Download & Extract:** If files are missing, Tarsia downloads the `.zip` archives directly from SourceForge (with redirect following and progress reporting), extracts `system.img` and `vendor.img`, removes temporary archives, performs container setup via `pkexec`, and transitions directly to the Android boot screen.
 
 ### Option 2: Terminal / Headless Initialization (CLI)
 You can initialize directly from the terminal using elevated permissions:
 ```bash
-sudo linstack init
+sudo tarsia init
 ```
 Or specify custom image URLs:
 ```bash
-sudo linstack init -s <SYSTEM_IMAGE_OR_ZIP_URL> -v <VENDOR_IMAGE_OR_ZIP_URL>
+sudo tarsia init -s <SYSTEM_IMAGE_OR_ZIP_URL> -v <VENDOR_IMAGE_OR_ZIP_URL>
 ```
 
 ### Option 3: Offline / Manual Setup
 If you have already downloaded `system.img` and `vendor.img`:
-1. Copy both files into `/opt/linstack/resources/` (or `LinStack/resources/` prior to running `./install.sh`):
+1. Copy both files into `/opt/tarsia/resources/` (or `Tarsia/resources/` prior to running `./install.sh`):
    ```bash
-   sudo cp /path/to/system.img /opt/linstack/resources/system.img
-   sudo cp /path/to/vendor.img /opt/linstack/resources/vendor.img
+   sudo cp /path/to/system.img /opt/tarsia/resources/system.img
+   sudo cp /path/to/vendor.img /opt/tarsia/resources/vendor.img
    ```
-2. Launch `LinStack` or run `sudo linstack init`. LinStack will automatically detect the local `.img` files and initialize without downloading.
+2. Launch `Tarsia` or run `sudo tarsia init`. Tarsia will automatically detect the local `.img` files and initialize without downloading.
 
 ---
 
-## Extras & Script Integration (`LinStack_Scripts`)
+## Extras & Script Integration (`Tarsia_Scripts`)
 
-LinStack includes bundled scripts in `/opt/linstack/LinStack_Scripts` for installing Google Play Services (GApps/MicroG), Magisk root, Libndk / Houdini ARM translation bridges, and device spoofing:
+Tarsia includes bundled scripts in `/opt/tarsia/Tarsia_Scripts` for installing Google Play Services (GApps/MicroG), Magisk root, Libndk / Houdini ARM translation bridges, and device spoofing:
 
 ```bash
-cd /opt/linstack/LinStack_Scripts
-# Or in repository root: cd LinStack_Scripts
+cd /opt/tarsia/Tarsia_Scripts
+# Or in repository root: cd Tarsia_Scripts
 python3 -m venv venv
 venv/bin/pip install -r requirements.txt
 
@@ -139,29 +139,29 @@ sudo venv/bin/python3 main.py install {libndk,microg,magisk}
 
 ---
 
-## Running LinStack
+## Running Tarsia
 
-After initialization, launch LinStack at any time:
-- Desktop Application Menu: Search for **LinStack**.
+After initialization, launch Tarsia at any time:
+- Desktop Application Menu: Search for **Tarsia**.
 - Command Line:
   ```bash
-  LinStack
+  Tarsia
   ```
 
 ### CLI Service Controls
 ```bash
 # Check container status
-linstack status
+tarsia status
 
 # Start or stop the container session
-linstack session start
-linstack session stop
+tarsia session start
+tarsia session stop
 
 # Show real-time container logcat
-linstack logcat
+tarsia logcat
 
 # Manage systemd service
-sudo systemctl restart linstack-container.service
+sudo systemctl restart tarsia-container.service
 ```
 
 ---
@@ -169,7 +169,7 @@ sudo systemctl restart linstack-container.service
 ## Troubleshooting Guide
 
 ### 1. Missing Kernel Modules (`binder` & `ashmem`)
-LinStack requires the Android Binder IPC kernel module. On modern Linux kernels (5.x / 6.x), Binder is typically built into the kernel or provided via `binderfs`:
+Tarsia requires the Android Binder IPC kernel module. On modern Linux kernels (5.x / 6.x), Binder is typically built into the kernel or provided via `binderfs`:
 
 - **Check if `binderfs` is already mounted:**
   ```bash
@@ -188,7 +188,7 @@ LinStack requires the Android Binder IPC kernel module. On modern Linux kernels 
   sudo ln -sf /dev/binderfs/hwbinder /dev/hwbinder
   sudo ln -sf /dev/binderfs/vndbinder /dev/vndbinder
   ```
-- **Persistent configuration:** Add to `/etc/modules-load.d/linstack.conf`:
+- **Persistent configuration:** Add to `/etc/modules-load.d/tarsia.conf`:
   ```
   binder_linux
   ```
@@ -198,7 +198,7 @@ LinStack requires the Android Binder IPC kernel module. On modern Linux kernels 
   ```
 
 ### 2. Wayland Session & GPU Rendering
-LinStack requires a Wayland desktop environment (GNOME Wayland, KDE Plasma Wayland, Sway, Hyprland, etc.).
+Tarsia requires a Wayland desktop environment (GNOME Wayland, KDE Plasma Wayland, Sway, Hyprland, etc.).
 
 - **Verify Wayland session:**
   ```bash
@@ -215,25 +215,25 @@ LinStack requires a Wayland desktop environment (GNOME Wayland, KDE Plasma Wayla
   export WLR_NO_HARDWARE_CURSORS=1
   export WAYLAND_DISPLAY=wayland-0
   ```
-  If Android fails to render with hardware acceleration on NVIDIA, fall back to software rendering in `/var/lib/linstack/linstack.cfg`:
+  If Android fails to render with hardware acceleration on NVIDIA, fall back to software rendering in `/var/lib/tarsia/tarsia.cfg`:
   ```ini
-  [linstack]
+  [tarsia]
   ro.hardware.gralloc = default
   ro.hardware.egl = swiftshader
   ```
 
 ### 3. Container Network & Firewall Conflicts
-LinStack creates a virtual bridge (`linstack0` / `192.168.245.1`) and uses `dnsmasq` for DHCP and DNS resolution.
+Tarsia creates a virtual bridge (`tarsia0` / `192.168.245.1`) and uses `dnsmasq` for DHCP and DNS resolution.
 
 - **Missing Internet in Android container:**
-  Verify the LinStack bridge interface:
+  Verify the Tarsia bridge interface:
   ```bash
-  ip addr show linstack0
+  ip addr show tarsia0
   ```
 - **Firewall blocking packet forwarding:**
   - **`firewalld` users (Fedora/RHEL):**
     ```bash
-    sudo firewall-cmd --zone=trusted --add-interface=linstack0 --permanent
+    sudo firewall-cmd --zone=trusted --add-interface=tarsia0 --permanent
     sudo firewall-cmd --reload
     ```
   - **`ufw` users (Ubuntu/Debian):**
@@ -243,13 +243,13 @@ LinStack creates a virtual bridge (`linstack0` / `192.168.245.1`) and uses `dnsm
     ```
   - **`iptables` / `nftables`:**
     ```bash
-    sudo iptables -A FORWARD -i linstack0 -j ACCEPT
-    sudo iptables -A FORWARD -o linstack0 -j ACCEPT
+    sudo iptables -A FORWARD -i tarsia0 -j ACCEPT
+    sudo iptables -A FORWARD -o tarsia0 -j ACCEPT
     sudo iptables -t nat -A POSTROUTING -s 192.168.245.0/24 ! -d 192.168.245.0/24 -j MASQUERADE
     ```
 
 ### 4. Polkit & `pkexec` Permission Failures
-During container initialization, LinStack invokes `pkexec` to run elevated setup actions without requiring terminal root access:
+During container initialization, Tarsia invokes `pkexec` to run elevated setup actions without requiring terminal root access:
 
 - If you receive `pkexec: must be setuid root`:
   ```bash
@@ -261,14 +261,14 @@ During container initialization, LinStack invokes `pkexec` to run elevated setup
   - **Hyprland / Sway:** Install and run `polkit-gnome` or `lxqt-policykit`.
 - Alternatively, run initialization directly in terminal with `sudo`:
   ```bash
-  sudo linstack init
+  sudo tarsia init
   ```
 # Some features are not working till now and it is still under development.
 ---
 
 ## Uninstallation
 
-To cleanly remove the LinStack system service, desktop shortcuts, and binary symlinks, run:
+To cleanly remove the Tarsia system service, desktop shortcuts, and binary symlinks, run:
 ```bash
 ./uninstall.sh
 ```
@@ -276,10 +276,10 @@ To cleanly remove the LinStack system service, desktop shortcuts, and binary sym
 
 ## ⚠️ Legal Disclaimer & Account Safety
 
-- **Use at Your Own Risk:** LinStack is provided **"AS IS"**, without warranty of any kind, express or implied, in accordance with the GNU General Public License v3.0.
-- **No Responsibility for Account Bans or Penalties:** The developer (`modomedoh-a11y`) and contributors are **NOT responsible** for any account suspensions, bans, restrictions, or data loss resulting from the use of LinStack, custom device spoofing profiles, keymapping tools, or third-party scripts (such as Magisk, MicroG, or ARM translation layers).
+- **Use at Your Own Risk:** Tarsia is provided **"AS IS"**, without warranty of any kind, express or implied, in accordance with the GNU General Public License v3.0.
+- **No Responsibility for Account Bans or Penalties:** The developer (`modomedoh-a11y`) and contributors are **NOT responsible** for any account suspensions, bans, restrictions, or data loss resulting from the use of Tarsia, custom device spoofing profiles, keymapping tools, or third-party scripts (such as Magisk, MicroG, or ARM translation layers).
 - **Third-Party Terms of Service:** Running Android games or applications inside a containerized/emulated Linux environment or modifying device properties may violate the Terms of Service (ToS) of certain game publishers or app developers. **You are solely responsible** for ensuring compliance with the rules and policies of any software or game you run.
-- **No Affiliation:** "Android", "LineageOS", "BlueStacks", "MSI App Player", and all game titles mentioned are trademarks of their respective owners. LinStack is an independent open-source project and is not affiliated with or endorsed by any of these entities.
+- **No Affiliation:** "Android", "LineageOS", "BlueStacks", "MSI App Player", and all game titles mentioned are trademarks of their respective owners. Tarsia is an independent open-source project and is not affiliated with or endorsed by any of these entities.
 
 
 ---
