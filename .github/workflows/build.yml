@@ -33,7 +33,7 @@ jobs:
       - name: Install build dependencies
         run: |
           echo "keepcache=True" >> /etc/dnf/dnf.conf
-          dnf install -y ccache rpm-build rpmdevtools cmake gcc-c++ pkgconfig \
+          dnf install -y --refresh ccache rpm-build rpmdevtools cmake gcc-c++ pkgconfig \
             qt6-qtbase-devel qt6-qtbase-private-devel mesa-libGL-devel wayland-devel wayland-protocols-devel \
             wlroots-devel libdrm-devel libepoxy-devel libxkbcommon-devel \
             libinput-devel libX11-devel libevdev-devel pixman-devel systemd-rpm-macros tar gzip
