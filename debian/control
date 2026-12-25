@@ -2,7 +2,7 @@ Source: tarsia
 Section: games
 Priority: optional
 Maintainer: Muhammad (modomedoh-a11y) <modomedoh@gmail.com>
-Build-Depends: debhelper-compat (= 13), cmake, pkg-config, qt6-base-dev, libgl1-mesa-dev, libwayland-dev, wayland-protocols, libwlroots-0.18-dev | libwlroots-dev | libwlroots-0.18-dev | libwlroots-dev, libdrm-dev, libepoxy-dev, libxkbcommon-dev, libinput-dev, libx11-dev, libevdev-dev, libpixman-1-dev
+Build-Depends: debhelper-compat (= 13), cmake, pkg-config, qt6-base-dev, libgl1-mesa-dev, libwayland-dev, wayland-protocols, libwlroots-0.20-dev | libwlroots-0.19-dev | libwlroots-0.18-dev | libwlroots-dev, libdrm-dev, libepoxy-dev, libxkbcommon-dev, libinput-dev, libx11-dev, libevdev-dev, libpixman-1-dev
 Standards-Version: 4.6.2
 Homepage: https://github.com
 

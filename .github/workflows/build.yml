@@ -81,7 +81,7 @@ jobs:
           apt-get update
           apt-get install -y build-essential ccache debhelper devscripts cmake pkg-config \
             qt6-base-dev qt6-base-private-dev libgl1-mesa-dev libwayland-dev wayland-protocols \
-            libwlroots-0.18-dev libdrm-dev libepoxy-dev libxkbcommon-dev \
+            'libwlroots-*-dev' libdrm-dev libepoxy-dev libxkbcommon-dev \
             libinput-dev libx11-dev libevdev-dev libpixman-1-dev
 
       - name: Build DEB package
