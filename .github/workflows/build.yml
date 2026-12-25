@@ -34,7 +34,7 @@ jobs:
         run: |
           echo "keepcache=True" >> /etc/dnf/dnf.conf
           dnf install -y ccache rpm-build rpmdevtools cmake gcc-c++ pkgconfig \
-            qt6-qtbase-devel mesa-libGL-devel wayland-devel wayland-protocols-devel \
+            qt6-qtbase-devel qt6-qtbase-private-devel mesa-libGL-devel wayland-devel wayland-protocols-devel \
             wlroots-devel libdrm-devel libepoxy-devel libxkbcommon-devel \
             libinput-devel libX11-devel libevdev-devel pixman-devel systemd-rpm-macros tar gzip
 
@@ -75,7 +75,7 @@ jobs:
           sudo rm -f /etc/apt/apt.conf.d/docker-clean
           sudo apt-get update
           sudo apt-get install -y ccache debhelper devscripts cmake pkg-config \
-            qt6-base-dev libgl1-mesa-dev libwayland-dev wayland-protocols \
+            build-essential qt6-base-dev qt6-base-private-dev libgl1-mesa-dev libwayland-dev wayland-protocols \
             libwlroots-dev libdrm-dev libepoxy-dev libxkbcommon-dev \
             libinput-dev libx11-dev libevdev-dev libpixman-1-dev
 
@@ -114,7 +114,7 @@ jobs:
           sudo rm -f /etc/apt/apt.conf.d/docker-clean
           sudo apt-get update
           sudo apt-get install -y ccache cmake pkg-config wget fuse libfuse2 \
-            qt6-base-dev libgl1-mesa-dev libwayland-dev wayland-protocols \
+            build-essential qt6-base-dev qt6-base-private-dev libgl1-mesa-dev libwayland-dev wayland-protocols \
             libwlroots-dev libdrm-dev libepoxy-dev libxkbcommon-dev \
             libinput-dev libx11-dev libevdev-dev libpixman-1-dev
 
