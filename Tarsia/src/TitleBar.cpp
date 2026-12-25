@@ -38,8 +38,10 @@ void TitleBar::setupUi()
     m_logoIconLabel = new QLabel(this);
     m_logoIconLabel->setFixedSize(22, 22);
     m_logoIconLabel->setScaledContents(true);
-    QPixmap logoPix("/opt/tarsia/Tarsia_core/data/AppIcon.png");
+    QPixmap logoPix("../Tarsia_core/data/AppIcon.png");
     if (logoPix.isNull()) logoPix.load("Tarsia/Tarsia_core/data/AppIcon.png");
+    if (logoPix.isNull()) logoPix.load("/usr/share/icons/hicolor/512x512/apps/tarsia.png");
+    if (logoPix.isNull()) logoPix.load("/opt/tarsia/Tarsia_core/data/AppIcon.png");
     if (!logoPix.isNull()) m_logoIconLabel->setPixmap(logoPix);
     layout->addWidget(m_logoIconLabel);
 
@@ -229,6 +231,11 @@ void TitleBar::mousePressEvent(QMouseEvent *event)
     if (event->button() == Qt::LeftButton) {
         QWidget *child = childAt(event->position().toPoint());
         if (child == m_statusText || child == m_statusDot) {
+            if (m_statusText && m_statusText->text().contains("Initialization Required", Qt::CaseInsensitive)) {
+                emit initializationRequested();
+                event->accept();
+                return;
+            }
             QMenu menu(this);
             menu.setStyleSheet(
                 "QMenu { background-color: #0D121D; color: #F9FAFB; border: 1px solid #10B981; border-radius: 6px; padding: 4px; }"

@@ -120,6 +120,8 @@ tarsiaService::tarsiaService(QObject *parent)
         appDir + "/../Tarsia_Scripts",
         appDir + "/../../Tarsia_Scripts",
         QDir::currentPath() + "/Tarsia_Scripts",
+        appDir + "/../share/tarsia/Tarsia_Scripts",
+        "/usr/share/tarsia/Tarsia_Scripts",
         "/opt/tarsia/Tarsia_Scripts",
         PathResolver::userDataDir() + "/Tarsia_Scripts"
     };
@@ -1270,7 +1272,9 @@ void tarsiaService::installScriptsEnvironment()
             appDir + "/../Tarsia_Scripts",
             appDir + "/../../Tarsia_Scripts",
             QDir::currentPath() + "/Tarsia_Scripts",
-            "/opt/tarsia/Tarsia_Scripts",
+            appDir + "/../share/tarsia/Tarsia_Scripts",
+        "/usr/share/tarsia/Tarsia_Scripts",
+        "/opt/tarsia/Tarsia_Scripts",
             PathResolver::userDataDir() + "/Tarsia_Scripts"
         };
         for (const QString &d : candidateDirs) {

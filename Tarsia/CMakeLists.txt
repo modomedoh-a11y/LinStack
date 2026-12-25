@@ -265,38 +265,81 @@ target_link_libraries(tarsia-compositor PRIVATE
     wlroots_engine_lib
 )
 
-# Self-contained installation inside $HOME/Tarsia
+# Standard FHS Installation (Compatible with RPM, DEB, AUR, and AppImage)
 if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
-    set(CMAKE_INSTALL_PREFIX "$ENV{HOME}/Tarsia" CACHE PATH "Install directory" FORCE)
+    set(CMAKE_INSTALL_PREFIX "/usr" CACHE PATH "Install directory" FORCE)
 endif()
 
 install(TARGETS Tarsia tarsia-compositor
-    RUNTIME DESTINATION bin
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
 
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/resources")
-    install(DIRECTORY resources/
-        DESTINATION resources
-        PATTERN "*.img" EXCLUDE
-        PATTERN "*.zip" EXCLUDE
-        PATTERN "__pycache__" EXCLUDE
-    )
-endif()
+install(DIRECTORY resources/
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/tarsia/resources
+    PATTERN "*.img" EXCLUDE
+    PATTERN "*.zip" EXCLUDE
+    PATTERN "__pycache__" EXCLUDE
+)
 
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Tarsia_core")
-    install(DIRECTORY Tarsia_core/
-        DESTINATION Tarsia_core
-        PATTERN "__pycache__" EXCLUDE
-        PATTERN "*.pyc" EXCLUDE
-    )
-endif()
+install(DIRECTORY Tarsia_core/
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/tarsia/Tarsia_core
+    PATTERN "__pycache__" EXCLUDE
+    PATTERN "*.pyc" EXCLUDE
+)
 
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../Tarsia_Scripts")
-    install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/../Tarsia_Scripts/
-        DESTINATION Tarsia_Scripts
-        PATTERN "venv" EXCLUDE
-        PATTERN ".venv" EXCLUDE
-        PATTERN "__pycache__" EXCLUDE
-        PATTERN "*.pyc" EXCLUDE
-    )
-endif()
+install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/../Tarsia_Scripts/
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/tarsia/Tarsia_Scripts
+    PATTERN "venv" EXCLUDE
+    PATTERN ".venv" EXCLUDE
+    PATTERN "__pycache__" EXCLUDE
+    PATTERN "*.pyc" EXCLUDE
+)
+
+install(FILES Tarsia_core/data/AppIcon.png
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/512x512/apps
+    RENAME tarsia.png
+)
+
+install(FILES Tarsia_core/data/Tarsia.desktop
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/applications
+)
+
+install(FILES Tarsia_core/data/tarsia.directory
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/desktop-directories
+)
+
+install(FILES Tarsia_core/data/tarsia.menu
+    DESTINATION /etc/xdg/menus/applications-merged
+)
+
+install(FILES Tarsia_core/data/id.tarsia.tarsia.metainfo.xml
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo
+)
+
+install(FILES Tarsia_core/dbus/id.tarsia.Container.conf
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/dbus-1/system.d
+)
+
+install(FILES Tarsia_core/dbus/id.tarsia.Container.policy
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/polkit-1/actions
+)
+
+install(FILES Tarsia_core/dbus/50-tarsia-service.rules
+    DESTINATION /etc/polkit-1/rules.d
+)
+
+install(CODE "
+    file(MAKE_DIRECTORY \"\$ENV{DESTDIR}${CMAKE_INSTALL_FULL_BINDIR}\")
+    file(CREATE_LINK \"${CMAKE_INSTALL_FULL_DATADIR}/tarsia/Tarsia_core/tarsia.py\" \"\$ENV{DESTDIR}${CMAKE_INSTALL_FULL_BINDIR}/tarsia\" SYMBOLIC)
+    file(CHMOD \"\$ENV{DESTDIR}${CMAKE_INSTALL_FULL_DATADIR}/tarsia/Tarsia_core/tarsia.py\" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
+
+    file(READ \"${CMAKE_CURRENT_SOURCE_DIR}/Tarsia_core/systemd/tarsia-container.service\" SVC_CONTENT)
+    string(REPLACE \"/usr/bin/tarsia\" \"${CMAKE_INSTALL_FULL_DATADIR}/tarsia/Tarsia_core/tarsia.py\" SVC_CONTENT \"\${SVC_CONTENT}\")
+    file(MAKE_DIRECTORY \"\$ENV{DESTDIR}/usr/lib/systemd/system\")
+    file(WRITE \"\$ENV{DESTDIR}/usr/lib/systemd/system/tarsia-container.service\" \"\${SVC_CONTENT}\")
+
+    file(READ \"${CMAKE_CURRENT_SOURCE_DIR}/Tarsia_core/dbus/id.tarsia.Container.service\" DBUS_CONTENT)
+    string(REPLACE \"/usr/bin/tarsia\" \"${CMAKE_INSTALL_FULL_DATADIR}/tarsia/Tarsia_core/tarsia.py\" DBUS_CONTENT \"\${DBUS_CONTENT}\")
+    file(MAKE_DIRECTORY \"\$ENV{DESTDIR}${CMAKE_INSTALL_FULL_DATADIR}/dbus-1/system-services\")
+    file(WRITE \"\$ENV{DESTDIR}${CMAKE_INSTALL_FULL_DATADIR}/dbus-1/system-services/id.tarsia.Container.service\" \"\${DBUS_CONTENT}\")
+")

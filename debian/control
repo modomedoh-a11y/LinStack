@@ -1,0 +1,14 @@
+Source: tarsia
+Section: games
+Priority: optional
+Maintainer: Muhammad (modomedoh-a11y) <modomedoh@gmail.com>
+Build-Depends: debhelper-compat (= 13), cmake, pkg-config, qt6-base-dev, libgl1-mesa-dev, libwayland-dev, wayland-protocols, libwlroots-dev, libdrm-dev, libepoxy-dev, libxkbcommon-dev, libinput-dev, libx11-dev, libevdev-dev, libpixman-1-dev
+Standards-Version: 4.6.2
+Homepage: https://github.com
+
+Package: tarsia
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, lxc, dnsmasq, python3, python3-requests, python3-dbus, python3-gi, gir1.2-gtk-3.0, curl, polkitd | policykit-1, iptables
+Description: High-Performance Linux-Native Android Gaming Environment
+ Tarsia runs a native Android container on Linux with an embedded wlroots
+ Wayland compositor, zero-copy DMA-BUF rendering, and low-latency keymapping.

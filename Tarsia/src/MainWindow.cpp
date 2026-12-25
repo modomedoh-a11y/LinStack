@@ -347,6 +347,7 @@ void MainWindow::setupUi()
     connect(m_titleBar, &TitleBar::closeRequested, this, &MainWindow::close);
     connect(m_titleBar, &TitleBar::windowDragged, this, &MainWindow::handleWindowDrag);
     connect(m_titleBar, &TitleBar::helpRequested, this, &MainWindow::handleHelp);
+    connect(m_titleBar, &TitleBar::initializationRequested, this, &MainWindow::promptFirstTimeInitialization);
     connect(m_titleBar, &TitleBar::restartSessionRequested, this, [this]() {
         if (m_service) {
             m_canvas->showToast("🔄 Restarting Tarsia session...", 3000);
@@ -590,7 +591,7 @@ void MainWindow::setupUi()
         });
         QTimer::singleShot(3500, this, [this]() {
             LOG_INFO("Core", "Initiating background diagnostic check...");
-            m_healer->startDiagnosticsAsync(true, this);
+            if (isContainerInitialized()) m_healer->startDiagnosticsAsync(true, this);
         });
     } else if (m_canvas && m_service && m_service->isSessionRunning()) {
         LOG_INFO("Core", "Session is running with no active surface -> waking UI via show-full-ui...");
@@ -598,7 +599,7 @@ void MainWindow::setupUi()
         m_service->launchFullUi();
         QTimer::singleShot(3500, this, [this]() {
             LOG_INFO("Core", "Initiating background diagnostic check...");
-            m_healer->startDiagnosticsAsync(true, this);
+            if (isContainerInitialized()) m_healer->startDiagnosticsAsync(true, this);
         });
     } else {
         if (m_canvas && m_service) {
@@ -612,7 +613,7 @@ void MainWindow::setupUi()
         }
         QTimer::singleShot(3500, this, [this]() {
             LOG_INFO("Core", "Initiating background diagnostic check...");
-            m_healer->startDiagnosticsAsync(true, this);
+            if (isContainerInitialized()) m_healer->startDiagnosticsAsync(true, this);
         });
     }
 }
@@ -647,7 +648,7 @@ void MainWindow::promptFirstTimeInitialization()
         }
         QTimer::singleShot(4000, this, [this]() {
             if (m_healer) {
-                m_healer->startDiagnosticsAsync(true, this);
+                if (isContainerInitialized()) m_healer->startDiagnosticsAsync(true, this);
             }
         });
     } else {
@@ -1064,7 +1065,7 @@ void MainWindow::handleDiagnostics()
 {
     m_canvas->showToast("🔍 Running full system health diagnostics in background...", 3000);
     if (m_healer) {
-        m_healer->startDiagnosticsAsync(true, this);
+        if (isContainerInitialized()) m_healer->startDiagnosticsAsync(true, this);
     }
 }
 

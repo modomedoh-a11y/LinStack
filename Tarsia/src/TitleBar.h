@@ -38,6 +38,7 @@ signals:
     void maximizeToggled();
     void restartSessionRequested();
     void restartContainerRequested();
+    void initializationRequested();
 
 
 protected:

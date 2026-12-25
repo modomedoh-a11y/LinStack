@@ -147,16 +147,13 @@ def extract_image_from_zip(zip_path, target_img_name, dest_dir):
     logging.info("Extracted %s successfully.", target_img_name)
 
 def resolve_latest_ota_url(channel_base, is_system, arch="x86_64", system_type="VANILLA", vendor_type="MAINLINE"):
-    """Fetch latest build URL from Waydroid OTA JSON index using Waydroid's exact channel format."""
+    """Fetch latest build URL from an OTA JSON index if a base channel URL is provided."""
     import json, urllib.request
     base = channel_base.rstrip("/")
     stype = "GAPPS" if "GAPPS" in str(system_type).upper() else "VANILLA"
-    if is_system:
-        json_url = f"{base}/lineage/waydroid_{arch}/{stype}.json"
-    else:
-        json_url = f"{base}/waydroid_{arch}/{vendor_type}.json"
+    json_url = f"{base}/lineage/waydroid_{arch}/{stype}.json" if is_system else f"{base}/waydroid_{arch}/{vendor_type}.json"
 
-    logging.info("Fetching latest Waydroid OTA build (%s) from %s ...", stype, json_url)
+    logging.info("Fetching latest OTA build (%s) from %s ...", stype, json_url)
     req = urllib.request.Request(json_url, headers={"User-Agent": "Tarsia/1.0"})
     with urllib.request.urlopen(req, timeout=20) as resp:
         data = json.loads(resp.read().decode("utf-8"))
@@ -166,6 +163,13 @@ def resolve_latest_ota_url(channel_base, is_system, arch="x86_64", system_type="
     latest = max(builds, key=lambda b: int(b.get("datetime", 0)))
     logging.info("Resolved latest OTA build: %s", latest.get("filename"))
     return latest["url"]
+
+def is_ota_base_channel(url):
+    u = url.strip().rstrip("/")
+    if not u:
+        return False
+    lower = u.lower()
+    return not (lower.endswith(".zip") or lower.endswith(".img") or lower.endswith("/download"))
 
 def ensure_images_available(args, system_url=None, vendor_url=None):
     """
@@ -193,7 +197,10 @@ def ensure_images_available(args, system_url=None, vendor_url=None):
     sys_url_in = (system_url or getattr(args, "system_channel", None) or "").strip()
     vnd_url_in = (vendor_url or getattr(args, "vendor_channel", None) or "").strip()
     sys_type_in = (getattr(args, "system_type", None) or "VANILLA").strip()
-    is_custom_url = (bool(sys_url_in) and sys_url_in != DEFAULT_SYSTEM_URL) or (bool(vnd_url_in) and vnd_url_in != DEFAULT_VENDOR_URL)
+    known_defaults = {DEFAULT_SYSTEM_URL, DEFAULT_SYSTEM_URL.replace("VANILLA", "GAPPS"), DEFAULT_VENDOR_URL}
+    custom_sys = bool(sys_url_in) and (sys_url_in not in known_defaults)
+    custom_vnd = bool(vnd_url_in) and (vnd_url_in not in known_defaults)
+    is_custom_url = custom_sys or custom_vnd
 
     found_dir = None
     for d in ([] if is_custom_url else search_dirs):
@@ -242,8 +249,8 @@ def ensure_images_available(args, system_url=None, vendor_url=None):
     system_img_path = os.path.join(res_dir, "system.img")
     vendor_img_path = os.path.join(res_dir, "vendor.img")
 
-    system_exists = (not is_custom_url) and os.path.isfile(system_img_path) and os.path.getsize(system_img_path) > 0
-    vendor_exists = (not is_custom_url) and os.path.isfile(vendor_img_path) and os.path.getsize(vendor_img_path) > 0
+    system_exists = (not custom_sys) and os.path.isfile(system_img_path) and os.path.getsize(system_img_path) > 0
+    vendor_exists = (not custom_vnd) and os.path.isfile(vendor_img_path) and os.path.getsize(vendor_img_path) > 0
 
     if system_exists and vendor_exists:
         logging.info("Step A/B: Found local system.img and vendor.img in %s.", res_dir)
@@ -260,9 +267,9 @@ def ensure_images_available(args, system_url=None, vendor_url=None):
     arch = helpers.arch.host()
     sys_url = sys_url_in or DEFAULT_SYSTEM_URL
     vnd_url = vnd_url_in or DEFAULT_VENDOR_URL
-    if sys_url.rstrip("/") == "https://ota.waydro.id/system":
+    if is_ota_base_channel(sys_url):
         sys_url = resolve_latest_ota_url(sys_url, True, arch=arch, system_type=sys_type_in)
-    if vnd_url.rstrip("/") == "https://ota.waydro.id/vendor":
+    if is_ota_base_channel(vnd_url):
         vnd_url = resolve_latest_ota_url(vnd_url, False, arch=arch, system_type=sys_type_in)
 
     if not system_exists:

@@ -42,6 +42,7 @@ protected:
 
 private slots:
     void handleStartInitialization();
+    void handleCancelOrStopDownload();
     void handleInstallTranslation();
     void handleSkipTranslation();
     void handleProcessOutput();
@@ -82,6 +83,7 @@ private:
     QProcess     *m_process = nullptr;
     QPoint        m_dragPosition;
     bool          m_isRunning = false;
+    bool          m_userCancelled = false;
     int           m_currentStep = 1;
     QString       m_recommendedArm = QStringLiteral("libhoudini");
     QString       m_selectedAndroidVer = QStringLiteral("11");

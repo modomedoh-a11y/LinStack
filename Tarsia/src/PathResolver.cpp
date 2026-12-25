@@ -27,8 +27,6 @@ QString PathResolver::resolveResourcesDir()
 {
     QString appDir = QCoreApplication::applicationDirPath();
     QStringList candidates = {
-        // 1. Candidate resources directories (post-install or local project paths)
-        "/opt/tarsia/resources",
         appDir + "/resources",
         appDir + "/../resources",
         appDir + "/../../resources",
@@ -36,14 +34,11 @@ QString PathResolver::resolveResourcesDir()
         appDir + "/../../Tarsia/resources",
         QDir::currentPath() + "/resources",
         QDir::currentPath() + "/Tarsia/resources",
-        QDir::currentPath() + "/../resources",
-        QDir::homePath() + "/Tarsia/Tarsia/resources",
-        QDir::homePath() + "/Tarsia/resources",
-        // 2. System Android images directory
-        "/var/lib/tarsia/images",
         QString(LIN_STACK_DATADIR) + "/resources",
         "/usr/share/tarsia/resources",
-        "/usr/local/share/tarsia/resources"
+        "/usr/local/share/tarsia/resources",
+        "/opt/tarsia/resources",
+        "/var/lib/tarsia/images"
     };
 
     // Prioritize any directory containing valid non-empty system.img and vendor.img
@@ -56,8 +51,8 @@ QString PathResolver::resolveResourcesDir()
     }
 
     // Fallback to default install resources directory if images are not found yet
-    if (QFileInfo::exists("/opt/tarsia/resources") && QFileInfo("/opt/tarsia/resources").isDir()) {
-        return "/opt/tarsia/resources";
+    if (QFileInfo::exists(appDir + "/../resources") && QFileInfo(appDir + "/../resources").isDir()) {
+        return QDir::cleanPath(appDir + "/../resources");
     }
     for (const QString &dir : candidates) {
         if (QFileInfo::exists(dir) && QFileInfo(dir).isDir()) {
@@ -120,21 +115,19 @@ QString PathResolver::resolvetarsiaExecutable()
 {
     QString appDir = QCoreApplication::applicationDirPath();
     QStringList candidatePaths = {
-        // 1. Local project / portable builds (Tarsia_core/tarsia.py or wrapper)
         appDir + "/tarsia",
         appDir + "/../tarsia",
         appDir + "/Tarsia_core/tarsia.py",
         appDir + "/../Tarsia_core/tarsia.py",
         appDir + "/../../Tarsia_core/tarsia.py",
-        appDir + "/../tarsia.py",
-        QDir::currentPath() + "/tarsia",
-        QDir::currentPath() + "/Tarsia_core/tarsia.py",
-        QDir::currentPath() + "/../Tarsia_core/tarsia.py",
-        // 2. Standard system installation directories
-        "/opt/tarsia/Tarsia_core/tarsia.py",
-        "/usr/local/bin/tarsia",
+        appDir + "/../share/tarsia/Tarsia_core/tarsia.py",
+        QDir::currentPath() + "/Tarsia/Tarsia_core/tarsia.py",
+        QString(LIN_STACK_DATADIR) + "/Tarsia_core/tarsia.py",
         QString(LIN_STACK_INSTALL_PREFIX) + "/bin/tarsia",
-        "/usr/bin/tarsia"
+        "/usr/share/tarsia/Tarsia_core/tarsia.py",
+        "/usr/local/bin/tarsia",
+        "/usr/bin/tarsia",
+        "/opt/tarsia/Tarsia_core/tarsia.py"
     };
 
     for (const QString &p : candidatePaths) {
@@ -190,6 +183,7 @@ QString PathResolver::resolveToolsDir()
         appDir + "/../../Tarsia_core/tools",
         QDir::currentPath() + "/tools",
         QDir::currentPath() + "/Tarsia_core/tools",
+        QString(LIN_STACK_DATADIR) + "/Tarsia_core/tools",
         QString(LIN_STACK_DATADIR) + "/tools",
         "/opt/tarsia/Tarsia_core/tools",
         "/opt/tarsia/tools",
@@ -212,6 +206,8 @@ QString PathResolver::resolveCoreDir()
         appDir + "/Tarsia_core",
         appDir + "/../Tarsia_core",
         appDir + "/../../Tarsia_core",
+        QString(LIN_STACK_DATADIR) + "/Tarsia_core",
+        "/usr/share/tarsia/Tarsia_core",
         "/opt/tarsia/Tarsia_core",
         QDir::currentPath() + "/Tarsia_core",
         QDir::currentPath() + "/../Tarsia_core",

@@ -24,18 +24,16 @@
 #include <QMessageBox>
 #include <QCoreApplication>
 
-// ============================================================================
-// روابط الصور الافتراضية (Android 11 من SourceForge | Android 13 من Waydroid OTA)
-// ============================================================================
 static const QString A11_SYS_VANILLA =
     "https://sourceforge.net/projects/waydroid/files/images/system/lineage/waydroid_x86_64/lineage-18.1-20250628-VANILLA-waydroid_x86_64-system.zip/download";
 static const QString A11_SYS_GAPPS =
-    "https://sourceforge.net/projects/waydroid/files/images/system/lineage/waydroid_x86_64/lineage-18.1-20250628-GAPPS-waydroid_x86_64-system.zip/download";
+    QString(A11_SYS_VANILLA).replace("VANILLA", "GAPPS");
 static const QString A11_VENDOR =
     "https://sourceforge.net/projects/waydroid/files/images/vendor/waydroid_x86_64/lineage-18.1-20250628-MAINLINE-waydroid_x86_64-vendor.zip/download";
 
 static const QString A13_OTA_SYSTEM = "https://ota.waydro.id/system";
 static const QString A13_OTA_VENDOR = "https://ota.waydro.id/vendor";
+
 
 InitializationDialog::InitializationDialog(QWidget *parent)
     : QDialog(parent)
@@ -58,9 +56,11 @@ InitializationDialog::InitializationDialog(QWidget *parent)
 
 InitializationDialog::~InitializationDialog()
 {
-    if (m_process && m_process->state() != QProcess::NotRunning) {
-        m_process->kill();
-        m_process->waitForFinished(500);
+    if (m_process) {
+        m_process->disconnect(this);
+        if (m_process->state() != QProcess::NotRunning) {
+            m_process->kill();
+        }
     }
 }
 
@@ -97,6 +97,8 @@ QString InitializationDialog::resolveScriptsDir() const
         appDir + "/../Tarsia_Scripts",
         appDir + "/../../Tarsia_Scripts",
         QDir::currentPath() + "/Tarsia_Scripts",
+        appDir + "/../share/tarsia/Tarsia_Scripts",
+        "/usr/share/tarsia/Tarsia_Scripts",
         "/opt/tarsia/Tarsia_Scripts",
         PathResolver::userDataDir() + "/Tarsia_Scripts"
     };
@@ -135,12 +137,22 @@ void InitializationDialog::setupUi()
     headerLayout->addWidget(m_lblStepBadge);
     headerLayout->addStretch();
 
-    auto *btnClose = new QPushButton("✕", this);
-    btnClose->setFixedSize(28, 28);
+    // Unified close button matching Macro settings close button
+    auto *btnClose = new QPushButton(this);
+    btnClose->setFixedSize(24, 24);
+    btnClose->setIcon(Theme::createIcon(Theme::IconType::WindowClose, QColor("#FFFFFF"), 12));
+    btnClose->setIconSize(QSize(12, 12));
+    btnClose->setToolTip("Close");
     btnClose->setCursor(Qt::PointingHandCursor);
-    btnClose->setStyleSheet("QPushButton { background-color: transparent; color: #9CA3AF; border: none; font-size: 14px; border-radius: 4px; }"
-                            "QPushButton:hover { background-color: #EF4444; color: #FFFFFF; }");
+    btnClose->setStyleSheet(
+        "QPushButton { background-color: #DC2626; border: 1px solid #F87171; border-radius: 4px; padding: 0px; }"
+        "QPushButton:hover { background-color: #EF4444; border-color: #FFFFFF; }"
+    );
     connect(btnClose, &QPushButton::clicked, this, [this]() {
+        if (m_isRunning) {
+            handleCancelOrStopDownload();
+            return;
+        }
         if (m_currentStep == 2) {
             handleSkipTranslation();
         } else {
@@ -153,7 +165,7 @@ void InitializationDialog::setupUi()
     // 2. Stacked Pages
     m_stepStack = new QStackedWidget(this);
 
-    // --- PAGE 0: Step 1 (Android 11 / 13 + VANILLA / GAPPS + Collapsible URLs) ---
+    // --- PAGE 0: Step 1 ---
     auto *page1 = new QWidget(m_stepStack);
     auto *p1Layout = new QVBoxLayout(page1);
     p1Layout->setContentsMargins(0, 0, 0, 0);
@@ -172,7 +184,7 @@ void InitializationDialog::setupUi()
     auto *lblVer = new QLabel("Android Version:", groupVer);
     lblVer->setStyleSheet("color: #9CA3AF; font-size: 12px;");
     m_comboAndroidVer = new QComboBox(groupVer);
-    m_comboAndroidVer->addItem("Android 11 (LineageOS 18.1 — Lightest)", "11");
+    m_comboAndroidVer->addItem("Android 11 (LineageOS 18.1 — Best Gaming Compatibility)", "11");
     m_comboAndroidVer->addItem("Android 13 (LineageOS 20.0 — Latest Waydroid OTA)", "13");
     m_comboAndroidVer->setStyleSheet(
         "QComboBox { background-color: #0B0F19; color: #00FF66; border: 1px solid #10B981; "
@@ -199,7 +211,7 @@ void InitializationDialog::setupUi()
     p1Layout->addWidget(groupVer);
 
     // Hidden by default URL fields
-    m_groupUrls = new QGroupBox("System & Vendor URLs", page1);
+    m_groupUrls = new QGroupBox("System & Vendor URLs (Direct .zip / .img or Waydroid OTA)", page1);
     m_groupUrls->setStyleSheet(
         "QGroupBox { color: #10B981; font-weight: bold; border: 1px solid #1F2937; "
         "border-radius: 6px; margin-top: 4px; padding-top: 12px; }"
@@ -222,7 +234,6 @@ void InitializationDialog::setupUi()
     m_editVendorUrl->setText(A11_VENDOR);
     m_editVendorUrl->setStyleSheet("QLineEdit { background-color: #0B0F19; color: #F9FAFB; border: 1px solid #1F2937; border-radius: 4px; padding: 6px; } QLineEdit:focus { border-color: #10B981; }");
     urlForm->addRow(lblVnd, m_editVendorUrl);
-
     m_groupUrls->setVisible(false);
     p1Layout->addWidget(m_groupUrls);
 
@@ -232,10 +243,10 @@ void InitializationDialog::setupUi()
 
     auto *p1Footer = new QHBoxLayout();
     m_btnCancel = new QPushButton("Cancel", page1);
-    m_btnCancel->setFixedWidth(110);
+    m_btnCancel->setFixedWidth(145);
     m_btnCancel->setCursor(Qt::PointingHandCursor);
     m_btnCancel->setStyleSheet("QPushButton { background-color: #1E293B; color: #F9FAFB; border: 1px solid #374151; border-radius: 6px; padding: 8px; font-weight: bold; } QPushButton:hover { background-color: #374151; }");
-    connect(m_btnCancel, &QPushButton::clicked, this, &QDialog::reject);
+    connect(m_btnCancel, &QPushButton::clicked, this, &InitializationDialog::handleCancelOrStopDownload);
     p1Footer->addWidget(m_btnCancel);
     p1Footer->addStretch();
 
@@ -368,11 +379,15 @@ void InitializationDialog::handleStartInitialization()
 
     m_currentStep = 1;
     m_isRunning = true;
+    m_userCancelled = false;
     m_selectedAndroidVer = m_comboAndroidVer->currentData().toString();
     const QString sysType = m_comboSystemType->currentData().toString();
 
     m_btnInit->setEnabled(false);
-    m_btnCancel->setEnabled(false);
+    m_btnCancel->setEnabled(true);
+    m_btnCancel->setText("Cancel Download");
+    m_btnCancel->setStyleSheet("QPushButton { background-color: rgba(239, 68, 68, 0.2); color: #FCA5A5; border: 1px solid #EF4444; border-radius: 6px; padding: 8px; font-weight: bold; } QPushButton:hover { background-color: #EF4444; color: #FFFFFF; }");
+
     m_comboAndroidVer->setEnabled(false);
     m_comboSystemType->setEnabled(false);
     m_chkShowUrls->setEnabled(false);
@@ -385,7 +400,6 @@ void InitializationDialog::handleStartInitialization()
 
     m_lblStatus->setText(QString("Initializing Android %1 (%2) container...").arg(m_selectedAndroidVer, sysType));
     appendLog(QString("[Step 1] Target: Android %1 (%2) | Resources: %3").arg(m_selectedAndroidVer, sysType, resDir), "#34D399");
-
     QStringList initArgs = {
         "init",
         "-f",
@@ -419,13 +433,50 @@ void InitializationDialog::handleStartInitialization()
     m_process->start(runnerProg, runnerArgs);
 }
 
+void InitializationDialog::handleCancelOrStopDownload()
+{
+    if (m_isRunning && m_process) {
+        m_userCancelled = true;
+        m_btnCancel->setEnabled(false);
+        m_lblStatus->setText("Cancelling download...");
+        appendLog("[Cancelled] Stopping active download and cleaning temporary files...", "#F59E0B");
+
+        m_process->disconnect(this);
+        if (m_process->state() != QProcess::NotRunning) {
+            m_process->kill();
+        }
+        QString resDir = PathResolver::resolveResourcesDir();
+        QFile::remove(resDir + "/temp_system_download.zip");
+        QFile::remove(resDir + "/temp_vendor_download.zip");
+        QProcess::startDetached("pkexec", QStringList() << "bash" << "-c"
+            << QString("pkill -f 'tarsia.*init'; rm -f '%1'/temp_*_download.zip").arg(resDir));
+
+        m_isRunning = false;
+        if (m_progressBar) m_progressBar->setValue(0);
+        if (m_lblStatus) m_lblStatus->setText("Download cancelled. Ready to initialize.");
+
+        m_btnInit->setEnabled(true);
+        m_comboAndroidVer->setEnabled(true);
+        m_comboSystemType->setEnabled(true);
+        m_chkShowUrls->setEnabled(true);
+        m_editSystemUrl->setEnabled(true);
+        m_editVendorUrl->setEnabled(true);
+
+        m_btnCancel->setEnabled(true);
+        m_btnCancel->setText("Cancel");
+        m_btnCancel->setStyleSheet("QPushButton { background-color: #1E293B; color: #F9FAFB; border: 1px solid #374151; border-radius: 6px; padding: 8px; font-weight: bold; } QPushButton:hover { background-color: #374151; }");
+        return;
+    }
+    reject();
+}
+
 void InitializationDialog::switchToStep2()
 {
     m_currentStep = 2;
     m_stepStack->setCurrentIndex(1);
     m_lblStepBadge->setText("Step 2 of 2: ARM Translation");
-    m_progressBar->setValue(0);
-    m_lblStatus->setText("Step 1 complete! Choose an ARM translation layer or click Skip.");
+    if (m_progressBar) m_progressBar->setValue(0);
+    if (m_lblStatus) m_lblStatus->setText("Step 1 complete! Choose an ARM translation layer or click Skip.");
     appendLog("------------------------------------------------------------", "#1F2937");
     appendLog("[Step 2] Ready to install ARM translation layer (libhoudini / libndk).", "#00FF66");
 }
@@ -439,17 +490,18 @@ void InitializationDialog::handleInstallTranslation()
 
     if (!QFileInfo::exists(scriptsDir + "/main.py")) {
         QMessageBox::warning(this, "Scripts Missing",
-            QString("Tarsia_Scripts was not found at %1.\nYou can install it later from Settings -> Tarsia Scripts.").arg(scriptsDir));
+                             QString("Tarsia_Scripts was not found at %1.\nYou can install it later from Settings -> Tarsia Scripts.").arg(scriptsDir));
         emit initializationSucceeded();
         accept();
         return;
     }
+
     m_isRunning = true;
     m_btnInstallArm->setEnabled(false);
     m_btnSkipArm->setEnabled(false);
     m_comboArmLayer->setEnabled(false);
-    m_progressBar->setValue(10);
-    m_lblStatus->setText(QString("Installing %1 translation layer...").arg(layer));
+    if (m_progressBar) m_progressBar->setValue(10);
+    if (m_lblStatus) m_lblStatus->setText(QString("Installing %1 translation layer...").arg(layer));
     appendLog(QString("[Step 2] Installing %1 for Android %2...").arg(layer, m_selectedAndroidVer), "#00FF66");
 
     QString cmd = QString(
@@ -495,7 +547,7 @@ void InitializationDialog::handleSkipTranslation()
 
 void InitializationDialog::handleProcessOutput()
 {
-    if (!m_process) return;
+    if (!m_process || !m_progressBar || !m_lblStatus) return;
     QString text = QString::fromUtf8(m_process->readAllStandardOutput());
 
     static QRegularExpression pctRegex("(\\d{1,3}(?:\\.\\d+)?)%");
@@ -509,7 +561,7 @@ void InitializationDialog::handleProcessOutput()
 
     if (m_currentStep == 1) {
         if (text.contains("Fetching latest", Qt::CaseInsensitive))
-            m_lblStatus->setText("Fetching latest build link from Waydroid OTA...");
+            m_lblStatus->setText("Fetching latest build link from OTA...");
         else if (text.contains("Downloading system image", Qt::CaseInsensitive))
             m_lblStatus->setText("Downloading Android system image archive...");
         else if (text.contains("Downloading vendor image", Qt::CaseInsensitive))
@@ -538,7 +590,7 @@ void InitializationDialog::handleProcessOutput()
 
 void InitializationDialog::handleProcessError()
 {
-    if (!m_process) return;
+    if (!m_process || !m_logConsole) return;
     QString text = QString::fromUtf8(m_process->readAllStandardError());
     for (const QString &line : text.split(QRegularExpression("[\r\n]+"), Qt::SkipEmptyParts)) {
         if (!line.trimmed().isEmpty()) appendLog(line.trimmed(), "#EF4444");
@@ -552,11 +604,18 @@ void InitializationDialog::handleProcessFinished(int exitCode, QProcess::ExitSta
     if (m_currentStep == 1) {
         m_btnInit->setEnabled(true);
         m_btnCancel->setEnabled(true);
+        m_btnCancel->setText("Cancel");
+        m_btnCancel->setStyleSheet("QPushButton { background-color: #1E293B; color: #F9FAFB; border: 1px solid #374151; border-radius: 6px; padding: 8px; font-weight: bold; } QPushButton:hover { background-color: #374151; }");
         m_comboAndroidVer->setEnabled(true);
         m_comboSystemType->setEnabled(true);
         m_chkShowUrls->setEnabled(true);
         m_editSystemUrl->setEnabled(true);
         m_editVendorUrl->setEnabled(true);
+
+        if (m_userCancelled) {
+            m_userCancelled = false;
+            return;
+        }
 
         if (exitStatus == QProcess::NormalExit && exitCode == 0) {
             m_progressBar->setValue(100);

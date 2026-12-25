@@ -1,0 +1,21 @@
+# Maintainer: Muhammad <modomedoh-a11y>
+pkgname=tarsia
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="High-Performance Linux-Native Android Gaming Environment"
+arch=('x86_64' 'aarch64')
+url="https://github.com/modomedoh-a11y/Tarsia"
+license=('GPL-3.0-only')
+depends=('qt6-base' 'wlroots' 'wayland' 'libevdev' 'libdrm' 'libepoxy' 'libxkbcommon' 'libinput' 'pixman' 'lxc' 'dnsmasq' 'python' 'python-requests' 'python-dbus' 'python-gobject' 'gtk3' 'curl' 'polkit')
+makedepends=('cmake' 'pkgconf' 'wayland-protocols' 'git')
+source=("git+https://github.com")
+sha256sums=('SKIP')
+
+build() {
+    cmake -S "$srcdir/Tarsia/Tarsia" -B "$srcdir/build" -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_BUILD_TYPE=Release
+    cmake --build "$srcdir/build" -j"$(nproc)"
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+}
