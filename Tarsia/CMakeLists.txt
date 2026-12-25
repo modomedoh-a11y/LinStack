@@ -109,6 +109,11 @@ generate_wayland_protocol(
     "linux-dmabuf-v1"
 )
 
+generate_wayland_protocol(
+    "${WAYLAND_PROTOCOLS_DIR}/unstable/pointer-constraints/pointer-constraints-unstable-v1.xml"
+    "pointer-constraints-unstable-v1"
+)
+
 set(PTR_CONSTRAINTS_XML "${WAYLAND_PROTOCOLS_DIR}/unstable/pointer-constraints/pointer-constraints-unstable-v1.xml")
 set(PTR_CONSTRAINTS_HDR "${PROTOCOL_GEN_DIR}/pointer-constraints-unstable-v1-client-protocol.h")
 set(PTR_CONSTRAINTS_SRC "${PROTOCOL_GEN_DIR}/pointer-constraints-unstable-v1-client-protocol.c")
