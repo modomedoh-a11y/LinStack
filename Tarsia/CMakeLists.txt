@@ -19,6 +19,7 @@ set(QT_NO_PRIVATE_MODULE_WARNING ON)
 find_package(Qt6 REQUIRED COMPONENTS
     Core
     Gui
+    GuiPrivate
     Widgets
     Network
     OpenGL
@@ -237,16 +238,11 @@ target_compile_options(Tarsia PRIVATE
     -Wno-unused-parameter
 )
 
-if(TARGET Qt6::GuiPrivate)
-    target_link_libraries(Tarsia PRIVATE Qt6::GuiPrivate)
-else()
-    target_include_directories(Tarsia PRIVATE ${Qt6Gui_PRIVATE_INCLUDE_DIRS})
-endif()
-
 target_link_libraries(Tarsia PRIVATE
     wlroots_engine_lib
     Qt6::Core
     Qt6::Gui
+    Qt6::GuiPrivate
     Qt6::Widgets
     Qt6::Network
     Qt6::OpenGL
