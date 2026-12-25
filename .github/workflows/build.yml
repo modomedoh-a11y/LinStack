@@ -18,18 +18,30 @@ jobs:
     container:
       image: fedora:41
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache DNF and ccache
+        uses: actions/cache@v4
+        with:
+          path: |
+            /var/cache/libdnf5
+            /root/.ccache
+          key: fedora41-rpm-${{ hashFiles('packaging/tarsia.spec', '**/CMakeLists.txt') }}
+          restore-keys: fedora41-rpm-
+
       - name: Install build dependencies
         run: |
-          dnf install -y rpm-build rpmdevtools cmake gcc-c++ pkgconfig \
+          echo "keepcache=True" >> /etc/dnf/dnf.conf
+          dnf install -y ccache rpm-build rpmdevtools cmake gcc-c++ pkgconfig \
             qt6-qtbase-devel mesa-libGL-devel wayland-devel wayland-protocols-devel \
             wlroots-devel libdrm-devel libepoxy-devel libxkbcommon-devel \
             libinput-devel libX11-devel libevdev-devel pixman-devel systemd-rpm-macros tar gzip
 
-      - name: Checkout repository
-        uses: actions/checkout@v4
 
       - name: Build RPM package
         run: |
+          export PATH="/usr/lib64/ccache:$PATH"
           mkdir -p ~/rpmbuild/{SOURCES,SPECS,RPMS,SRPMS}
           tar --exclude='.git' --exclude='build*' -czf ~/rpmbuild/SOURCES/tarsia-1.0.0.tar.gz --transform 's,^\.,Tarsia,' .
           rpmbuild -bb packaging/tarsia.spec
@@ -46,19 +58,31 @@ jobs:
     name: Build DEB (Ubuntu/Debian)
     runs-on: ubuntu-24.04
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache APT and ccache
+        uses: actions/cache@v4
+        with:
+          path: |
+            /var/cache/apt/archives
+            ~/.ccache
+          key: ubuntu2404-${{ github.job }}-${{ hashFiles('debian/control', '**/CMakeLists.txt') }}
+          restore-keys: ubuntu2404-${{ github.job }}-
+
       - name: Install build dependencies
         run: |
+          sudo rm -f /etc/apt/apt.conf.d/docker-clean
           sudo apt-get update
-          sudo apt-get install -y debhelper devscripts cmake pkg-config \
+          sudo apt-get install -y ccache debhelper devscripts cmake pkg-config \
             qt6-base-dev libgl1-mesa-dev libwayland-dev wayland-protocols \
             libwlroots-dev libdrm-dev libepoxy-dev libxkbcommon-dev \
             libinput-dev libx11-dev libevdev-dev libpixman-1-dev
 
-      - name: Checkout repository
-        uses: actions/checkout@v4
 
       - name: Build DEB package
         run: |
+          export PATH="/usr/lib/ccache:$PATH"
           dpkg-buildpackage -us -uc -b
           mkdir -p dist-deb
           mv ../tarsia_*.deb dist-deb/
@@ -73,22 +97,34 @@ jobs:
     name: Build AppImage (x86_64)
     runs-on: ubuntu-24.04
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache APT and ccache
+        uses: actions/cache@v4
+        with:
+          path: |
+            /var/cache/apt/archives
+            ~/.ccache
+          key: ubuntu2404-${{ github.job }}-${{ hashFiles('debian/control', '**/CMakeLists.txt') }}
+          restore-keys: ubuntu2404-${{ github.job }}-
+
       - name: Install build dependencies
         run: |
+          sudo rm -f /etc/apt/apt.conf.d/docker-clean
           sudo apt-get update
-          sudo apt-get install -y cmake pkg-config wget fuse libfuse2 \
+          sudo apt-get install -y ccache cmake pkg-config wget fuse libfuse2 \
             qt6-base-dev libgl1-mesa-dev libwayland-dev wayland-protocols \
             libwlroots-dev libdrm-dev libepoxy-dev libxkbcommon-dev \
             libinput-dev libx11-dev libevdev-dev libpixman-1-dev
 
-      - name: Checkout repository
-        uses: actions/checkout@v4
 
       - name: Build AppImage
         run: |
-         sudo wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage -O /usr/local/bin/linuxdeploy
-         sudo wget -q https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage -O /usr/local/bin/linuxdeploy-plugin-qt
-         sudo chmod +x /usr/local/bin/linuxdeploy /usr/local/bin/linuxdeploy-plugin-qt
+          sudo wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage -O /usr/local/bin/linuxdeploy
+          sudo wget -q https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage -O /usr/local/bin/linuxdeploy-plugin-qt
+          sudo chmod +x /usr/local/bin/linuxdeploy /usr/local/bin/linuxdeploy-plugin-qt
+          export PATH="/usr/lib/ccache:$PATH"
           export QMAKE=/usr/lib/qt6/bin/qmake
           export APPIMAGE_EXTRACT_AND_RUN=1
           ./packaging/build-appimage.sh
@@ -107,6 +143,9 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
