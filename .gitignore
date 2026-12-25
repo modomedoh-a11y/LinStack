@@ -94,3 +94,4 @@ rebrand.py
 bundle.txt
 
 !Tarsia/Tarsia_core/Makefile
+build_appimage/

@@ -1,5 +1,0 @@
-[D-BUS Service]
-Name=id.tarsia.Container
-Exec=/usr/bin/tarsia container start
-User=root
-SystemdService=tarsia-container.service
